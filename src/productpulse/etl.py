@@ -29,10 +29,17 @@ def validate_csv_headers(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, P
         if not file_path.is_file():
             raise FileNotFoundError(f"Missing {file_path}; run with --generate first.")
         with file_path.open(newline="", encoding="utf-8") as csv_file:
-            header = next(csv.reader(csv_file), None)
-        if tuple(header or ()) != columns:
-            expected = ", ".join(columns)
-            raise ValueError(f"Unexpected header in {file_path}; expected: {expected}.")
+            reader = csv.reader(csv_file)
+            header = next(reader, None)
+            if tuple(header or ()) != columns:
+                expected = ", ".join(columns)
+                raise ValueError(f"Unexpected header in {file_path}; expected: {expected}.")
+            for row in reader:
+                if len(row) != len(columns):
+                    raise ValueError(
+                        f"Invalid row width in {file_path} at line {reader.line_num}; "
+                        f"expected {len(columns)} values, got {len(row)}."
+                    )
         paths[table] = file_path
     return paths
 
