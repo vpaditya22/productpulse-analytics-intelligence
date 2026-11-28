@@ -20,8 +20,26 @@ TABLE_COLUMNS = {
 }
 
 
+def validate_csv_headers(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
+    """Check every generated file and its column order before touching the database."""
+    directory = Path(data_dir)
+    paths: dict[str, Path] = {}
+    for table, columns in TABLE_COLUMNS.items():
+        file_path = directory / f"{table}.csv"
+        if not file_path.is_file():
+            raise FileNotFoundError(f"Missing {file_path}; run with --generate first.")
+        with file_path.open(newline="", encoding="utf-8") as csv_file:
+            header = next(csv.reader(csv_file), None)
+        if tuple(header or ()) != columns:
+            expected = ", ".join(columns)
+            raise ValueError(f"Unexpected header in {file_path}; expected: {expected}.")
+        paths[table] = file_path
+    return paths
+
+
 def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -> dict[str, int]:
     """Create tables and transactionally replace them from generated CSV files."""
+    file_paths = validate_csv_headers(data_dir)
     import psycopg
     from psycopg import sql
 
@@ -30,9 +48,7 @@ def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -
         conn.execute(SCHEMA.read_text(encoding="utf-8"))
         conn.execute("TRUNCATE experiment_assignments, events, subscriptions, customers CASCADE")
         for table, columns in TABLE_COLUMNS.items():
-            file_path = Path(data_dir) / f"{table}.csv"
-            if not file_path.is_file():
-                raise FileNotFoundError(f"Missing {file_path}; run with --generate first.")
+            file_path = file_paths[table]
             with file_path.open(newline="", encoding="utf-8") as csv_file:
                 query = sql.SQL("COPY {} ({}) FROM STDIN WITH (FORMAT CSV, HEADER TRUE)").format(
                     sql.Identifier(table), sql.SQL(", ").join(map(sql.Identifier, columns))
