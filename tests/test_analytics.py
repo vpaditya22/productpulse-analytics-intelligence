@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from productpulse.analytics import two_proportion_test
+from productpulse.analytics import sample_ratio_test, two_proportion_test
 
 
 def test_two_proportion_test_detects_strong_lift():
@@ -25,6 +25,27 @@ def test_absolute_lift_interval_covers_zero_when_rates_match():
 
     lower, upper = result["absolute_lift_ci_95"]
     assert lower < 0 < upper
+
+
+def test_sample_ratio_test_accepts_balanced_assignment():
+    result = sample_ratio_test(500, 500)
+
+    assert result["control_share"] == 0.5
+    assert result["p_value"] == 1.0
+    assert result["sample_ratio_mismatch"] is False
+
+
+def test_sample_ratio_test_flags_a_large_assignment_imbalance():
+    result = sample_ratio_test(900, 100)
+
+    assert result["sample_ratio_mismatch"] is True
+    assert result["p_value"] < 0.001
+
+
+@pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
+def test_sample_ratio_test_rejects_invalid_sample_sizes(counts):
+    with pytest.raises((TypeError, ValueError)):
+        sample_ratio_test(*counts)
 
 
 @pytest.mark.parametrize("counts", [(-1, 10, 1, 10), (11, 10, 1, 10), (1, 0, 1, 10)])

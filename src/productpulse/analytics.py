@@ -66,3 +66,40 @@ def two_proportion_test(control_converted: int, control_total: int,
             "relative_lift": ((p1 / p0) - 1) if p0 else math.nan,
             "absolute_lift_ci_95": (lift_low, lift_high),
             "z_score": z, "p_value": p_value, "significant_95": p_value < 0.05}
+
+
+def sample_ratio_test(
+    control_total: int,
+    treatment_total: int,
+    expected_control_share: float = 0.5,
+) -> dict[str, float | bool]:
+    """Run a two-sided chi-square sample-ratio check for a two-arm experiment."""
+    counts = (control_total, treatment_total)
+    if any(isinstance(value, bool) or not isinstance(value, Integral) for value in counts):
+        raise TypeError("Experiment sample sizes must be integers.")
+    if control_total <= 0 or treatment_total <= 0:
+        raise ValueError("Experiment sample sizes must be positive.")
+    if isinstance(expected_control_share, bool):
+        raise TypeError("Expected control share must be numeric.")
+    try:
+        expected_share = float(expected_control_share)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Expected control share must be finite and between 0 and 1.") from exc
+    if not math.isfinite(expected_share) or not 0 < expected_share < 1:
+        raise ValueError("Expected control share must be finite and between 0 and 1.")
+
+    total = control_total + treatment_total
+    expected_control = total * expected_share
+    expected_treatment = total * (1 - expected_share)
+    chi_square = (
+        (control_total - expected_control) ** 2 / expected_control
+        + (treatment_total - expected_treatment) ** 2 / expected_treatment
+    )
+    p_value = math.erfc(math.sqrt(chi_square / 2))
+    return {
+        "control_share": control_total / total,
+        "expected_control_share": expected_share,
+        "chi_square": chi_square,
+        "p_value": p_value,
+        "sample_ratio_mismatch": p_value < 0.001,
+    }

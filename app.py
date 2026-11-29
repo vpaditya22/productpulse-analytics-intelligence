@@ -5,7 +5,7 @@ from __future__ import annotations
 import plotly.express as px
 import streamlit as st
 
-from productpulse.analytics import query_df, two_proportion_test
+from productpulse.analytics import query_df, sample_ratio_test, two_proportion_test
 
 st.set_page_config(page_title="ProductPulse | Product Analytics", page_icon="📈", layout="wide")
 st.title("📈 ProductPulse")
@@ -78,6 +78,10 @@ try:
         counts = experiment.set_index("variant")
         result = two_proportion_test(int(counts.loc["control", "converted"]), int(counts.loc["control", "assigned"]),
                                      int(counts.loc["treatment", "converted"]), int(counts.loc["treatment", "assigned"]))
+        ratio = sample_ratio_test(
+            int(counts.loc["control", "assigned"]),
+            int(counts.loc["treatment", "assigned"]),
+        )
         x, y, z = st.columns(3)
         x.metric("Control conversion", f"{result['control_rate']:.1%}")
         y.metric("Treatment conversion", f"{result['treatment_rate']:.1%}", f"{result['absolute_lift']:+.1%}")
@@ -85,6 +89,10 @@ try:
         lift_low, lift_high = result["absolute_lift_ci_95"]
         st.caption(f"95% score interval for absolute lift: {lift_low:+.1%} to {lift_high:+.1%}.")
         st.caption("Two-sided pooled two-proportion z-test; interpret as an educational demo, not a launch decision.")
+        if ratio["sample_ratio_mismatch"]:
+            st.warning(f"Assignment counts differ from the expected 50/50 split (sample-ratio p={ratio['p_value']:.4f}). Check experiment allocation and exposure logging.")
+        else:
+            st.caption(f"Sample-ratio check: {ratio['control_share']:.1%} control observed; p={ratio['p_value']:.3f} (0.001 review threshold).")
         st.dataframe(experiment, hide_index=True, use_container_width=True)
 except (ImportError, RuntimeError, ValueError):  # Show setup guidance for unavailable database dependencies.
     st.warning("Connect the PostgreSQL database to explore the dashboard.")
