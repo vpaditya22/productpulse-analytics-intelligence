@@ -10,12 +10,21 @@ def test_two_proportion_test_detects_strong_lift():
     assert result["treatment_rate"] > result["control_rate"]
     assert result["significant_95"] is True
     assert result["p_value"] < 0.01
+    lower, upper = result["absolute_lift_ci_95"]
+    assert 0 < lower < upper
 
 
 def test_zero_baseline_lift_is_defined_without_division_error():
     result = two_proportion_test(0, 100, 10, 100)
     assert result["absolute_lift"] == 0.1
     assert math.isnan(result["relative_lift"])
+
+
+def test_absolute_lift_interval_covers_zero_when_rates_match():
+    result = two_proportion_test(10, 100, 10, 100)
+
+    lower, upper = result["absolute_lift_ci_95"]
+    assert lower < 0 < upper
 
 
 @pytest.mark.parametrize("counts", [(-1, 10, 1, 10), (11, 10, 1, 10), (1, 0, 1, 10)])

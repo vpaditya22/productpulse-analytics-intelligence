@@ -82,6 +82,8 @@ try:
         x.metric("Control conversion", f"{result['control_rate']:.1%}")
         y.metric("Treatment conversion", f"{result['treatment_rate']:.1%}", f"{result['absolute_lift']:+.1%}")
         z.metric("Two-sided p-value", f"{result['p_value']:.3f}", "Significant at 5%" if result["significant_95"] else "Not significant at 5%")
+        lift_low, lift_high = result["absolute_lift_ci_95"]
+        st.caption(f"95% score interval for absolute lift: {lift_low:+.1%} to {lift_high:+.1%}.")
         st.caption("Two-sided pooled two-proportion z-test; interpret as an educational demo, not a launch decision.")
         st.dataframe(experiment, hide_index=True, use_container_width=True)
 except (ImportError, RuntimeError, ValueError):  # Show setup guidance for unavailable database dependencies.

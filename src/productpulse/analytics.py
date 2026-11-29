@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from numbers import Integral
+from statistics import NormalDist
 
 import pandas as pd
 
@@ -23,8 +24,19 @@ def query_df(query: str, params: tuple = (), url: str | None = None) -> pd.DataF
         raise RuntimeError("PostgreSQL query failed; check the database and schema.") from exc
 
 
+def _wilson_interval(successes: int, total: int, z_value: float) -> tuple[float, float]:
+    proportion = successes / total
+    z_squared = z_value**2
+    denominator = 1 + z_squared / total
+    center = (proportion + z_squared / (2 * total)) / denominator
+    margin = z_value * math.sqrt(
+        proportion * (1 - proportion) / total + z_squared / (4 * total**2)
+    ) / denominator
+    return center - margin, center + margin
+
+
 def two_proportion_test(control_converted: int, control_total: int,
-                        treatment_converted: int, treatment_total: int) -> dict[str, float | bool]:
+                        treatment_converted: int, treatment_total: int) -> dict[str, float | bool | tuple[float, float]]:
     """Two-sided pooled z-test for independent conversion proportions."""
     counts = {
         "control_converted": control_converted,
@@ -44,6 +56,13 @@ def two_proportion_test(control_converted: int, control_total: int,
     se = math.sqrt(pooled * (1 - pooled) * (1 / control_total + 1 / treatment_total))
     z = 0.0 if se == 0 else (p1 - p0) / se
     p_value = math.erfc(abs(z) / math.sqrt(2))
+    critical_value = NormalDist().inv_cdf(0.975)
+    control_low, control_high = _wilson_interval(control_converted, control_total, critical_value)
+    treatment_low, treatment_high = _wilson_interval(treatment_converted, treatment_total, critical_value)
+    lift = p1 - p0
+    lift_low = lift - math.sqrt((p1 - treatment_low) ** 2 + (control_high - p0) ** 2)
+    lift_high = lift + math.sqrt((treatment_high - p1) ** 2 + (p0 - control_low) ** 2)
     return {"control_rate": p0, "treatment_rate": p1, "absolute_lift": p1 - p0,
             "relative_lift": ((p1 / p0) - 1) if p0 else math.nan,
+            "absolute_lift_ci_95": (lift_low, lift_high),
             "z_score": z, "p_value": p_value, "significant_95": p_value < 0.05}
