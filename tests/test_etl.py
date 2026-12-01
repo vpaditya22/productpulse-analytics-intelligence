@@ -3,7 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from productpulse.etl import TABLE_COLUMNS, validate_csv_headers
+from productpulse.etl import (
+    TABLE_COLUMNS,
+    validate_csv_headers,
+    validate_csv_primary_keys,
+)
 
 
 def _mock_csv_files(monkeypatch, overrides=None, missing=(), rows=None):
@@ -53,3 +57,33 @@ def test_validate_csv_headers_rejects_malformed_row_width(monkeypatch, row):
 
     with pytest.raises(ValueError, match="Invalid row width.*customers.csv at line 2"):
         validate_csv_headers(Path("demo-csv"))
+
+
+def test_validate_csv_primary_keys_rejects_duplicate_customer_ids(monkeypatch):
+    rows = {
+        "customers": [
+            "C00001,2025-01-01,organic,US,free,true",
+            "C00001,2025-02-01,paid_search,IN,starter,true",
+        ]
+    }
+    _mock_csv_files(monkeypatch, rows=rows)
+
+    with pytest.raises(ValueError, match="Duplicate primary key.*customers.csv"):
+        validate_csv_primary_keys(Path("demo-csv"))
+
+
+def test_validate_csv_primary_keys_checks_composite_experiment_key(monkeypatch):
+    assignment = "EXP-1,C00001,control,2025-01-01T00:00:00+00:00,false"
+    _mock_csv_files(monkeypatch, rows={"experiment_assignments": [assignment, assignment]})
+
+    with pytest.raises(ValueError, match="Duplicate primary key.*experiment_assignments.csv"):
+        validate_csv_primary_keys(Path("demo-csv"))
+
+
+def test_validate_csv_primary_keys_rejects_blank_key(monkeypatch):
+    _mock_csv_files(monkeypatch, rows={"customers": [",2025-01-01,organic,US,free,true"]})
+
+    with pytest.raises(ValueError, match="Blank primary key.*customers.csv"):
+        validate_csv_primary_keys(Path("demo-csv"))
+
+

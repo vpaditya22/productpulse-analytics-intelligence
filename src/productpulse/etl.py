@@ -18,6 +18,12 @@ TABLE_COLUMNS = {
     "subscriptions": ("subscription_id", "customer_id", "started_at", "ended_at", "plan", "monthly_price", "status"),
     "experiment_assignments": ("experiment_id", "customer_id", "variant", "exposed_at", "converted"),
 }
+PRIMARY_KEY_FIELDS = {
+    "customers": ("customer_id",),
+    "events": ("event_id",),
+    "subscriptions": ("subscription_id",),
+    "experiment_assignments": ("experiment_id", "customer_id"),
+}
 
 
 def validate_csv_headers(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
@@ -44,9 +50,30 @@ def validate_csv_headers(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, P
     return paths
 
 
+def validate_csv_primary_keys(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
+    """Reject blank or duplicate table keys before the database load begins."""
+    paths = validate_csv_headers(data_dir)
+    for table, key_fields in PRIMARY_KEY_FIELDS.items():
+        seen: set[tuple[str, ...]] = set()
+        with paths[table].open(newline="", encoding="utf-8") as csv_file:
+            for line_number, row in enumerate(csv.DictReader(csv_file), start=2):
+                key = tuple((row.get(field) or "").strip() for field in key_fields)
+                if any(not part for part in key):
+                    raise ValueError(
+                        f"Blank primary key in {table}.csv at line {line_number}."
+                    )
+                if key in seen:
+                    key_label = ", ".join(key_fields)
+                    raise ValueError(
+                        f"Duplicate primary key ({key_label}) in {table}.csv at line {line_number}."
+                    )
+                seen.add(key)
+    return paths
+
+
 def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -> dict[str, int]:
     """Create tables and transactionally replace them from generated CSV files."""
-    file_paths = validate_csv_headers(data_dir)
+    file_paths = validate_csv_primary_keys(data_dir)
     import psycopg
     from psycopg import sql
 
