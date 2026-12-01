@@ -7,6 +7,7 @@ from productpulse.etl import (
     TABLE_COLUMNS,
     validate_csv_headers,
     validate_csv_primary_keys,
+    validate_csv_references,
 )
 
 
@@ -85,5 +86,30 @@ def test_validate_csv_primary_keys_rejects_blank_key(monkeypatch):
 
     with pytest.raises(ValueError, match="Blank primary key.*customers.csv"):
         validate_csv_primary_keys(Path("demo-csv"))
+
+
+def test_validate_csv_references_rejects_orphaned_event(monkeypatch):
+    rows = {
+        "customers": ["C00001,2025-01-01,organic,US,free,true"],
+        "events": ["E00001,C99999,feature_used,2025-01-01T00:00:00+00:00,dashboard"],
+    }
+    _mock_csv_files(monkeypatch, rows=rows)
+
+    with pytest.raises(ValueError, match="Unknown customer_id.*events.csv at line 2"):
+        validate_csv_references(Path("demo-csv"))
+
+
+def test_validate_csv_references_accepts_customer_references(monkeypatch):
+    rows = {
+        "customers": ["C00001,2025-01-01,organic,US,free,true"],
+        "events": ["E00001,C00001,feature_used,2025-01-01T00:00:00+00:00,dashboard"],
+        "subscriptions": ["S00001,C00001,2025-01-01,,free,0.0,active"],
+        "experiment_assignments": ["EXP-1,C00001,control,2025-01-01T00:00:00+00:00,false"],
+    }
+    _mock_csv_files(monkeypatch, rows=rows)
+
+    paths = validate_csv_references(Path("demo-csv"))
+
+    assert set(paths) == set(TABLE_COLUMNS)
 
 

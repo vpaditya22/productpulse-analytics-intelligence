@@ -71,9 +71,29 @@ def validate_csv_primary_keys(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[s
     return paths
 
 
+def validate_csv_references(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
+    """Reject records that refer to customers absent from the customer export."""
+    paths = validate_csv_primary_keys(data_dir)
+    with paths["customers"].open(newline="", encoding="utf-8") as csv_file:
+        customer_ids = {
+            (row.get("customer_id") or "").strip()
+            for row in csv.DictReader(csv_file)
+        }
+
+    for table in ("events", "subscriptions", "experiment_assignments"):
+        with paths[table].open(newline="", encoding="utf-8") as csv_file:
+            for line_number, row in enumerate(csv.DictReader(csv_file), start=2):
+                customer_id = (row.get("customer_id") or "").strip()
+                if customer_id not in customer_ids:
+                    raise ValueError(
+                        f"Unknown customer_id {customer_id!r} in {table}.csv at line {line_number}."
+                    )
+    return paths
+
+
 def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -> dict[str, int]:
     """Create tables and transactionally replace them from generated CSV files."""
-    file_paths = validate_csv_primary_keys(data_dir)
+    file_paths = validate_csv_references(data_dir)
     import psycopg
     from psycopg import sql
 
