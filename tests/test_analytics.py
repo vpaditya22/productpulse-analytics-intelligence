@@ -59,6 +59,14 @@ def test_sample_ratio_test_flags_a_large_assignment_imbalance():
     assert result["p_value"] < 0.001
 
 
+def test_sample_ratio_test_supports_non_even_experiment_allocation():
+    result = sample_ratio_test(700, 300, expected_control_share=0.70)
+
+    assert result["control_share"] == 0.7
+    assert result["expected_control_share"] == 0.7
+    assert result["sample_ratio_mismatch"] is False
+
+
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
 def test_sample_ratio_test_rejects_invalid_sample_sizes(counts):
     with pytest.raises((TypeError, ValueError)):

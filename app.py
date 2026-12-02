@@ -79,6 +79,14 @@ try:
         value=0.95,
         format_func=lambda value: f"{value:.0%}",
     )
+    expected_control_share = st.slider(
+        "Expected control allocation",
+        min_value=0.10,
+        max_value=0.90,
+        value=0.50,
+        step=0.05,
+        format="%.0f%%",
+    )
     experiment = query_df("SELECT variant,COUNT(*) assigned,COUNT(*) FILTER(WHERE converted) converted FROM experiment_assignments WHERE experiment_id='EXP_ONBOARDING_01' GROUP BY 1 ORDER BY 1")
     if set(experiment.variant) == {"control", "treatment"}:
         counts = experiment.set_index("variant")
@@ -88,6 +96,7 @@ try:
         ratio = sample_ratio_test(
             int(counts.loc["control", "assigned"]),
             int(counts.loc["treatment", "assigned"]),
+            expected_control_share=expected_control_share,
         )
         x, y, z = st.columns(3)
         x.metric("Control conversion", f"{result['control_rate']:.1%}")
@@ -98,9 +107,9 @@ try:
         st.caption(f"{confidence_level:.0%} score interval for absolute lift: {lift_low:+.1%} to {lift_high:+.1%}.")
         st.caption("Two-sided pooled two-proportion z-test; interpret as an educational demo, not a launch decision.")
         if ratio["sample_ratio_mismatch"]:
-            st.warning(f"Assignment counts differ from the expected 50/50 split (sample-ratio p={ratio['p_value']:.4f}). Check experiment allocation and exposure logging.")
+            st.warning(f"Assignment counts differ from the expected {expected_control_share:.0%}/{1 - expected_control_share:.0%} control/treatment split (sample-ratio p={ratio['p_value']:.4f}). Check experiment allocation and exposure logging.")
         else:
-            st.caption(f"Sample-ratio check: {ratio['control_share']:.1%} control observed; p={ratio['p_value']:.3f} (0.001 review threshold).")
+            st.caption(f"Sample-ratio check: {ratio['control_share']:.1%} control observed vs {expected_control_share:.0%} expected; p={ratio['p_value']:.3f} (0.001 review threshold).")
         st.dataframe(experiment, hide_index=True, use_container_width=True)
 except (ImportError, RuntimeError, ValueError):  # Show setup guidance for unavailable database dependencies.
     st.warning("Connect the PostgreSQL database to explore the dashboard.")
