@@ -36,7 +36,8 @@ def _wilson_interval(successes: int, total: int, z_value: float) -> tuple[float,
 
 
 def two_proportion_test(control_converted: int, control_total: int,
-                        treatment_converted: int, treatment_total: int) -> dict[str, float | bool | tuple[float, float]]:
+                        treatment_converted: int, treatment_total: int,
+                        confidence_level: float = 0.95) -> dict[str, float | bool | tuple[float, float]]:
     """Two-sided pooled z-test for independent conversion proportions."""
     counts = {
         "control_converted": control_converted,
@@ -50,13 +51,22 @@ def two_proportion_test(control_converted: int, control_total: int,
         raise ValueError("Counts must be non-negative and sample sizes must be positive.")
     if control_converted > control_total or treatment_converted > treatment_total:
         raise ValueError("Conversions cannot exceed assigned users.")
+    if isinstance(confidence_level, bool):
+        raise TypeError("Confidence level must be numeric.")
+    try:
+        confidence = float(confidence_level)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Confidence level must be finite and between 0 and 1.") from exc
+    if not math.isfinite(confidence) or not 0 < confidence < 1:
+        raise ValueError("Confidence level must be finite and between 0 and 1.")
     p0 = control_converted / control_total
     p1 = treatment_converted / treatment_total
     pooled = (control_converted + treatment_converted) / (control_total + treatment_total)
     se = math.sqrt(pooled * (1 - pooled) * (1 / control_total + 1 / treatment_total))
     z = 0.0 if se == 0 else (p1 - p0) / se
     p_value = math.erfc(abs(z) / math.sqrt(2))
-    critical_value = NormalDist().inv_cdf(0.975)
+    alpha = 1 - confidence
+    critical_value = NormalDist().inv_cdf(1 - alpha / 2)
     control_low, control_high = _wilson_interval(control_converted, control_total, critical_value)
     treatment_low, treatment_high = _wilson_interval(treatment_converted, treatment_total, critical_value)
     lift = p1 - p0
@@ -64,8 +74,11 @@ def two_proportion_test(control_converted: int, control_total: int,
     lift_high = lift + math.sqrt((treatment_high - p1) ** 2 + (p0 - control_low) ** 2)
     return {"control_rate": p0, "treatment_rate": p1, "absolute_lift": p1 - p0,
             "relative_lift": ((p1 / p0) - 1) if p0 else math.nan,
+            "absolute_lift_ci": (lift_low, lift_high),
             "absolute_lift_ci_95": (lift_low, lift_high),
-            "z_score": z, "p_value": p_value, "significant_95": p_value < 0.05}
+            "confidence_level": confidence,
+            "z_score": z, "p_value": p_value, "significant": p_value < alpha,
+            "significant_95": p_value < 0.05}
 
 
 def sample_ratio_test(

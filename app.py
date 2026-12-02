@@ -73,11 +73,18 @@ try:
         st.dataframe(heat.style.format("{:.0%}").background_gradient(cmap="Blues", axis=None), use_container_width=True)
 
     st.subheader("A/B experiment: onboarding conversion")
+    confidence_level = st.select_slider(
+        "Confidence interval",
+        options=[0.90, 0.95, 0.99],
+        value=0.95,
+        format_func=lambda value: f"{value:.0%}",
+    )
     experiment = query_df("SELECT variant,COUNT(*) assigned,COUNT(*) FILTER(WHERE converted) converted FROM experiment_assignments WHERE experiment_id='EXP_ONBOARDING_01' GROUP BY 1 ORDER BY 1")
     if set(experiment.variant) == {"control", "treatment"}:
         counts = experiment.set_index("variant")
         result = two_proportion_test(int(counts.loc["control", "converted"]), int(counts.loc["control", "assigned"]),
-                                     int(counts.loc["treatment", "converted"]), int(counts.loc["treatment", "assigned"]))
+                                     int(counts.loc["treatment", "converted"]), int(counts.loc["treatment", "assigned"]),
+                                     confidence_level=confidence_level)
         ratio = sample_ratio_test(
             int(counts.loc["control", "assigned"]),
             int(counts.loc["treatment", "assigned"]),
@@ -85,9 +92,10 @@ try:
         x, y, z = st.columns(3)
         x.metric("Control conversion", f"{result['control_rate']:.1%}")
         y.metric("Treatment conversion", f"{result['treatment_rate']:.1%}", f"{result['absolute_lift']:+.1%}")
-        z.metric("Two-sided p-value", f"{result['p_value']:.3f}", "Significant at 5%" if result["significant_95"] else "Not significant at 5%")
-        lift_low, lift_high = result["absolute_lift_ci_95"]
-        st.caption(f"95% score interval for absolute lift: {lift_low:+.1%} to {lift_high:+.1%}.")
+        significance_percent = (1 - confidence_level) * 100
+        z.metric("Two-sided p-value", f"{result['p_value']:.3f}", f"Significant at {significance_percent:g}%" if result["significant"] else f"Not significant at {significance_percent:g}%")
+        lift_low, lift_high = result["absolute_lift_ci"]
+        st.caption(f"{confidence_level:.0%} score interval for absolute lift: {lift_low:+.1%} to {lift_high:+.1%}.")
         st.caption("Two-sided pooled two-proportion z-test; interpret as an educational demo, not a launch decision.")
         if ratio["sample_ratio_mismatch"]:
             st.warning(f"Assignment counts differ from the expected 50/50 split (sample-ratio p={ratio['p_value']:.4f}). Check experiment allocation and exposure logging.")

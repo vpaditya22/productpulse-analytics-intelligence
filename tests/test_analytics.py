@@ -27,6 +27,23 @@ def test_absolute_lift_interval_covers_zero_when_rates_match():
     assert lower < 0 < upper
 
 
+def test_two_proportion_test_confidence_level_changes_interval_width():
+    standard = two_proportion_test(120, 1000, 180, 1000, confidence_level=0.95)
+    conservative = two_proportion_test(120, 1000, 180, 1000, confidence_level=0.99)
+
+    standard_width = standard["absolute_lift_ci"][1] - standard["absolute_lift_ci"][0]
+    conservative_width = conservative["absolute_lift_ci"][1] - conservative["absolute_lift_ci"][0]
+    assert conservative_width > standard_width
+    assert conservative["confidence_level"] == 0.99
+    assert conservative["significant"] is (conservative["p_value"] < 0.01)
+
+
+@pytest.mark.parametrize("confidence", [0, 1, float("nan"), float("inf")])
+def test_two_proportion_test_rejects_invalid_confidence_level(confidence):
+    with pytest.raises(ValueError, match="Confidence level"):
+        two_proportion_test(10, 100, 12, 100, confidence_level=confidence)
+
+
 def test_sample_ratio_test_accepts_balanced_assignment():
     result = sample_ratio_test(500, 500)
 
