@@ -2,7 +2,11 @@ import math
 
 import pytest
 
-from productpulse.analytics import sample_ratio_test, two_proportion_test
+from productpulse.analytics import (
+    required_sample_size,
+    sample_ratio_test,
+    two_proportion_test,
+)
 
 
 def test_two_proportion_test_detects_strong_lift():
@@ -65,6 +69,37 @@ def test_sample_ratio_test_supports_non_even_experiment_allocation():
     assert result["control_share"] == 0.7
     assert result["expected_control_share"] == 0.7
     assert result["sample_ratio_mismatch"] is False
+
+
+def test_required_sample_size_returns_equal_arm_counts():
+    result = required_sample_size(0.12, 0.03, significance_level=0.05, power=0.80)
+
+    assert result["sample_size_per_arm"] > 0
+    assert result["total_sample_size"] == 2 * result["sample_size_per_arm"]
+    assert result["treatment_conversion"] == 0.15
+
+
+def test_required_sample_size_grows_with_stricter_confidence_and_power():
+    baseline = required_sample_size(0.12, 0.03)
+    stricter = required_sample_size(0.12, 0.03, significance_level=0.01, power=0.90)
+
+    assert stricter["sample_size_per_arm"] > baseline["sample_size_per_arm"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"baseline_conversion": 0, "minimum_detectable_lift": 0.1},
+        {"baseline_conversion": 0.9, "minimum_detectable_lift": 0.1},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.9},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "significance_level": 0.5},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "power": 0.5},
+    ],
+)
+def test_required_sample_size_rejects_invalid_design(kwargs):
+    with pytest.raises(ValueError):
+        required_sample_size(**kwargs)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])

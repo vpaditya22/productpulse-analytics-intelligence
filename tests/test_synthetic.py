@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-import productpulse.synthetic as synthetic
+from productpulse import synthetic
 from productpulse.synthetic import generate_records, write_csvs
 
 

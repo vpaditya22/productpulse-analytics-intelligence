@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import csv
 import random
-from uuid import uuid4
 from datetime import UTC, date, datetime, time, timedelta
 from numbers import Integral
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 SEED = 20261124
 START = date(2025, 1, 1)

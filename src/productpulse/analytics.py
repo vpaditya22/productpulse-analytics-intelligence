@@ -116,3 +116,60 @@ def sample_ratio_test(
         "p_value": p_value,
         "sample_ratio_mismatch": p_value < 0.001,
     }
+
+
+def required_sample_size(
+    baseline_conversion: float,
+    minimum_detectable_lift: float,
+    significance_level: float = 0.05,
+    power: float = 0.80,
+) -> dict[str, float | int]:
+    """Estimate equal per-arm sample sizes for a two-sided two-proportion test."""
+    values = {
+        "baseline conversion": baseline_conversion,
+        "minimum detectable lift": minimum_detectable_lift,
+        "significance level": significance_level,
+        "power": power,
+    }
+    normalized = {}
+    for name, value in values.items():
+        if isinstance(value, bool):
+            raise TypeError(f"{name.capitalize()} must be numeric.")
+        try:
+            normalized[name] = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{name.capitalize()} must be a finite proportion.") from exc
+        if not math.isfinite(normalized[name]):
+            raise ValueError(f"{name.capitalize()} must be a finite proportion.")
+
+    baseline = normalized["baseline conversion"]
+    lift = normalized["minimum detectable lift"]
+    alpha = normalized["significance level"]
+    target_power = normalized["power"]
+    treatment = baseline + lift
+    if not 0 < baseline < 1:
+        raise ValueError("Baseline conversion must be between 0 and 1.")
+    if lift <= 0 or treatment >= 1:
+        raise ValueError("Minimum detectable lift must be positive and keep treatment conversion below 1.")
+    if not 0 < alpha < 0.5:
+        raise ValueError("Significance level must be between 0 and 0.5.")
+    if not 0.5 < target_power < 1:
+        raise ValueError("Power must be between 0.5 and 1.")
+
+    pooled = (baseline + treatment) / 2
+    z_alpha = NormalDist().inv_cdf(1 - alpha / 2)
+    z_power = NormalDist().inv_cdf(target_power)
+    numerator = (
+        z_alpha * math.sqrt(2 * pooled * (1 - pooled))
+        + z_power * math.sqrt(baseline * (1 - baseline) + treatment * (1 - treatment))
+    ) ** 2
+    per_arm = math.ceil(numerator / (lift**2))
+    return {
+        "sample_size_per_arm": per_arm,
+        "total_sample_size": per_arm * 2,
+        "baseline_conversion": baseline,
+        "treatment_conversion": treatment,
+        "minimum_detectable_lift": lift,
+        "significance_level": alpha,
+        "power": target_power,
+    }

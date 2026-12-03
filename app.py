@@ -5,7 +5,12 @@ from __future__ import annotations
 import plotly.express as px
 import streamlit as st
 
-from productpulse.analytics import query_df, sample_ratio_test, two_proportion_test
+from productpulse.analytics import (
+    query_df,
+    required_sample_size,
+    sample_ratio_test,
+    two_proportion_test,
+)
 
 st.set_page_config(page_title="ProductPulse | Product Analytics", page_icon="📈", layout="wide")
 st.title("📈 ProductPulse")
@@ -86,6 +91,34 @@ try:
         value=0.50,
         step=0.05,
         format="%.0f%%",
+    )
+    plan_baseline = st.number_input(
+        "Planning baseline conversion",
+        min_value=1.0,
+        max_value=95.0,
+        value=12.0,
+        step=1.0,
+        format="%.1f%%",
+    ) / 100
+    plan_lift = st.number_input(
+        "Minimum detectable lift (percentage points)",
+        min_value=0.1,
+        max_value=20.0,
+        value=3.0,
+        step=0.5,
+        format="%.1f%%",
+    ) / 100
+    plan_power = st.slider("Planning statistical power", 0.60, 0.95, 0.80, step=0.05)
+    plan = required_sample_size(
+        plan_baseline,
+        plan_lift,
+        significance_level=1 - confidence_level,
+        power=plan_power,
+    )
+    st.caption(
+        f"Planning estimate: {plan['sample_size_per_arm']:,} users per arm "
+        f"({plan['total_sample_size']:,} total) to detect a {plan_lift:.1%} lift "
+        f"at {confidence_level:.0%} confidence and {plan_power:.0%} power."
     )
     experiment = query_df("SELECT variant,COUNT(*) assigned,COUNT(*) FILTER(WHERE converted) converted FROM experiment_assignments WHERE experiment_id='EXP_ONBOARDING_01' GROUP BY 1 ORDER BY 1")
     if set(experiment.variant) == {"control", "treatment"}:
