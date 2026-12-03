@@ -1,6 +1,10 @@
+from io import StringIO
+from pathlib import Path
+
 import pytest
 
-from productpulse.synthetic import generate_records
+import productpulse.synthetic as synthetic
+from productpulse.synthetic import generate_records, write_csvs
 
 
 def test_synthetic_generator_is_deterministic_and_labeled():
@@ -37,3 +41,36 @@ def test_synthetic_generator_rejects_invalid_customer_counts(customers, error):
 def test_synthetic_generator_rejects_invalid_seeds(seed):
     with pytest.raises(TypeError, match="seed must be an integer"):
         generate_records(seed=seed)
+
+
+def test_write_csvs_replaces_existing_files_only_after_a_complete_write(monkeypatch):
+    opened = []
+    unlinked = []
+    replaced = []
+
+    def pretend_open(path, mode="r", *args, **kwargs):
+        opened.append(path.name)
+        return StringIO()
+
+    def pretend_replace(path, target):
+        replaced.append((path.name, target.name))
+
+    def pretend_unlink(path, missing_ok=False):
+        unlinked.append(path.name)
+
+    monkeypatch.setattr(Path, "mkdir", lambda *args, **kwargs: None)
+    monkeypatch.setattr(Path, "open", pretend_open)
+    monkeypatch.setattr(Path, "replace", pretend_replace)
+    monkeypatch.setattr(Path, "unlink", pretend_unlink)
+    monkeypatch.setattr(
+        synthetic.csv.DictWriter,
+        "writerows",
+        lambda self, rows: (_ for _ in ()).throw(OSError("simulated disk error")),
+    )
+
+    with pytest.raises(OSError, match="simulated disk error"):
+        write_csvs(Path("virtual-output"), customers=2)
+
+    assert opened == unlinked
+    assert all(name.startswith(".") and name.endswith(".tmp") for name in opened)
+    assert replaced == []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import random
+from uuid import uuid4
 from datetime import UTC, date, datetime, time, timedelta
 from numbers import Integral
 from pathlib import Path
@@ -75,8 +76,13 @@ def write_csvs(output_dir: str | Path, seed: int = SEED, customers: int = 300) -
     for name, rows in tables.items():
         path = output / f"{name}.csv"
         fields = list(rows[0]) if rows else []
-        with path.open("w", newline="", encoding="utf-8") as file:
-            writer = csv.DictWriter(file, fieldnames=fields)
-            writer.writeheader()
-            writer.writerows(rows)
+        temporary_path = output / f".{path.name}.{uuid4().hex}.tmp"
+        try:
+            with temporary_path.open("w", newline="", encoding="utf-8") as file:
+                writer = csv.DictWriter(file, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rows)
+            temporary_path.replace(path)
+        finally:
+            temporary_path.unlink(missing_ok=True)
     return {name: len(rows) for name, rows in tables.items()}
