@@ -6,6 +6,7 @@ import plotly.express as px
 import streamlit as st
 
 from productpulse.analytics import (
+    activation_channel_summary,
     query_df,
     required_sample_size,
     sample_ratio_test,
@@ -77,6 +78,36 @@ try:
     if not retention.empty:
         heat = retention.pivot(index="cohort", columns="age", values="retention")
         st.dataframe(heat.style.format("{:.0%}").background_gradient(cmap="Blues", axis=None), use_container_width=True)
+
+    st.subheader("Activation by acquisition channel")
+    channel_counts = query_df("""
+        SELECT c.acquisition_channel,
+               COUNT(*) AS signups,
+               COUNT(*) FILTER (
+                 WHERE EXISTS (
+                   SELECT 1 FROM events e
+                   WHERE e.customer_id = c.customer_id
+                     AND e.event_name = 'onboarding_complete'
+                 )
+               ) AS activated
+        FROM customers c
+        GROUP BY c.acquisition_channel
+        ORDER BY c.acquisition_channel
+    """)
+    channel_summary = activation_channel_summary(channel_counts)
+    channel_chart = px.bar(
+        channel_summary,
+        x="acquisition_channel",
+        y="activation_rate",
+        hover_data=["signups", "activated"],
+        title="Onboarding completion rate by acquisition channel",
+        labels={
+            "acquisition_channel": "Acquisition channel",
+            "activation_rate": "Activation rate",
+        },
+    )
+    channel_chart.update_yaxes(tickformat=".0%", range=[0, 1])
+    st.plotly_chart(channel_chart, use_container_width=True)
 
     st.subheader("A/B experiment: onboarding conversion")
     confidence_level = st.select_slider(

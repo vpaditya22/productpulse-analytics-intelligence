@@ -196,3 +196,30 @@ def sample_size_progress(
         "complete": control_remaining == 0 and treatment_remaining == 0,
         "completion_fraction": progress,
     }
+
+
+def activation_channel_summary(channel_counts: pd.DataFrame) -> pd.DataFrame:
+    """Validate channel aggregates and calculate their onboarding activation rates."""
+    if not isinstance(channel_counts, pd.DataFrame):
+        raise TypeError("Channel counts must be provided as a pandas DataFrame.")
+    required = {"acquisition_channel", "signups", "activated"}
+    missing = required - set(channel_counts.columns)
+    if missing:
+        raise ValueError(f"Channel counts are missing fields: {', '.join(sorted(missing))}")
+    summary = channel_counts[["acquisition_channel", "signups", "activated"]].copy()
+    summary["acquisition_channel"] = summary["acquisition_channel"].astype("string").str.strip()
+    if summary["acquisition_channel"].isna().any() or summary["acquisition_channel"].eq("").any():
+        raise ValueError("Acquisition channel names must be non-empty.")
+    if summary["acquisition_channel"].duplicated().any():
+        raise ValueError("Acquisition channel aggregates must contain one row per channel.")
+    for field in ("signups", "activated"):
+        numeric = pd.to_numeric(summary[field], errors="coerce")
+        if numeric.isna().any() or numeric.mod(1).ne(0).any():
+            raise ValueError(f"{field.capitalize()} counts must be whole numbers.")
+        summary[field] = numeric.astype(int)
+    if (summary["signups"] <= 0).any() or (summary["activated"] < 0).any():
+        raise ValueError("Signup counts must be positive and activated counts non-negative.")
+    if (summary["activated"] > summary["signups"]).any():
+        raise ValueError("Activated users cannot exceed signups.")
+    summary["activation_rate"] = summary["activated"] / summary["signups"]
+    return summary.sort_values(["activation_rate", "acquisition_channel"], ascending=[False, True]).reset_index(drop=True)

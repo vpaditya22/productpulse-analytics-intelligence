@@ -1,8 +1,10 @@
 import math
 
+import pandas as pd
 import pytest
 
 from productpulse.analytics import (
+    activation_channel_summary,
     required_sample_size,
     sample_ratio_test,
     sample_size_progress,
@@ -124,6 +126,32 @@ def test_sample_size_progress_caps_completion_at_target():
 def test_sample_size_progress_rejects_invalid_counts(counts):
     with pytest.raises(ValueError):
         sample_size_progress(*counts)
+
+
+def test_activation_channel_summary_calculates_and_sorts_rates():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic", "referral"],
+        "signups": [100, 40],
+        "activated": [50, 28],
+    })
+
+    result = activation_channel_summary(source)
+
+    assert result.acquisition_channel.tolist() == ["referral", "organic"]
+    assert result.activation_rate.tolist() == pytest.approx([0.7, 0.5])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pd.DataFrame({"acquisition_channel": ["organic"], "signups": [0], "activated": [0]}),
+        pd.DataFrame({"acquisition_channel": ["organic"], "signups": [10], "activated": [11]}),
+        pd.DataFrame({"acquisition_channel": ["organic", "organic"], "signups": [10, 8], "activated": [5, 4]}),
+    ],
+)
+def test_activation_channel_summary_rejects_invalid_aggregates(source):
+    with pytest.raises(ValueError):
+        activation_channel_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
