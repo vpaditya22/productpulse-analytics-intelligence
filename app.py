@@ -9,6 +9,7 @@ from productpulse.analytics import (
     query_df,
     required_sample_size,
     sample_ratio_test,
+    sample_size_progress,
     two_proportion_test,
 )
 
@@ -131,6 +132,19 @@ try:
             int(counts.loc["treatment", "assigned"]),
             expected_control_share=expected_control_share,
         )
+        enrollment = sample_size_progress(
+            plan["sample_size_per_arm"],
+            int(counts.loc["control", "assigned"]),
+            int(counts.loc["treatment", "assigned"]),
+        )
+        st.progress(enrollment["completion_fraction"], text="Experiment enrollment against planned sample size")
+        if enrollment["complete"]:
+            st.success("Both experiment arms have reached the planned sample size.")
+        else:
+            st.caption(
+                f"Additional enrollment target: {enrollment['control_remaining']:,} control "
+                f"and {enrollment['treatment_remaining']:,} treatment users."
+            )
         x, y, z = st.columns(3)
         x.metric("Control conversion", f"{result['control_rate']:.1%}")
         y.metric("Treatment conversion", f"{result['treatment_rate']:.1%}", f"{result['absolute_lift']:+.1%}")

@@ -5,6 +5,7 @@ import pytest
 from productpulse.analytics import (
     required_sample_size,
     sample_ratio_test,
+    sample_size_progress,
     two_proportion_test,
 )
 
@@ -100,6 +101,29 @@ def test_required_sample_size_grows_with_stricter_confidence_and_power():
 def test_required_sample_size_rejects_invalid_design(kwargs):
     with pytest.raises(ValueError):
         required_sample_size(**kwargs)
+
+
+def test_sample_size_progress_reports_remaining_users_per_arm():
+    progress = sample_size_progress(500, 650, 320)
+
+    assert progress["control_remaining"] == 0
+    assert progress["treatment_remaining"] == 180
+    assert progress["total_remaining"] == 180
+    assert progress["complete"] is False
+    assert progress["completion_fraction"] == 0.64
+
+
+def test_sample_size_progress_caps_completion_at_target():
+    progress = sample_size_progress(100, 120, 110)
+
+    assert progress["complete"] is True
+    assert progress["completion_fraction"] == 1.0
+
+
+@pytest.mark.parametrize("counts", [(0, 1, 1), (10, -1, 1)])
+def test_sample_size_progress_rejects_invalid_counts(counts):
+    with pytest.raises(ValueError):
+        sample_size_progress(*counts)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
