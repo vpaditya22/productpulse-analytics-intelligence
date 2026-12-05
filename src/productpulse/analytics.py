@@ -123,13 +123,15 @@ def required_sample_size(
     minimum_detectable_lift: float,
     significance_level: float = 0.05,
     power: float = 0.80,
+    expected_control_share: float = 0.5,
 ) -> dict[str, float | int]:
-    """Estimate equal per-arm sample sizes for a two-sided two-proportion test."""
+    """Estimate two-sided test sample sizes for a planned two-arm allocation."""
     values = {
         "baseline conversion": baseline_conversion,
         "minimum detectable lift": minimum_detectable_lift,
         "significance level": significance_level,
         "power": power,
+        "expected control share": expected_control_share,
     }
     normalized = {}
     for name, value in values.items():
@@ -146,6 +148,7 @@ def required_sample_size(
     lift = normalized["minimum detectable lift"]
     alpha = normalized["significance level"]
     target_power = normalized["power"]
+    control_share = normalized["expected control share"]
     treatment = baseline + lift
     if not 0 < baseline < 1:
         raise ValueError("Baseline conversion must be between 0 and 1.")
@@ -155,18 +158,32 @@ def required_sample_size(
         raise ValueError("Significance level must be between 0 and 0.5.")
     if not 0.5 < target_power < 1:
         raise ValueError("Power must be between 0.5 and 1.")
+    if not 0 < control_share < 1:
+        raise ValueError("Expected control share must be between 0 and 1.")
 
     pooled = (baseline + treatment) / 2
     z_alpha = NormalDist().inv_cdf(1 - alpha / 2)
     z_power = NormalDist().inv_cdf(target_power)
+    control_fraction = control_share
+    treatment_fraction = 1 - control_fraction
     numerator = (
-        z_alpha * math.sqrt(2 * pooled * (1 - pooled))
-        + z_power * math.sqrt(baseline * (1 - baseline) + treatment * (1 - treatment))
+        z_alpha * math.sqrt(
+            2 * pooled * (1 - pooled) * (1 / control_fraction + 1 / treatment_fraction)
+        )
+        + z_power * math.sqrt(
+            baseline * (1 - baseline) / control_fraction
+            + treatment * (1 - treatment) / treatment_fraction
+        )
     ) ** 2
-    per_arm = math.ceil(numerator / (lift**2))
+    total = numerator / (lift**2)
+    control_n = math.ceil(total * control_fraction)
+    treatment_n = math.ceil(total * treatment_fraction)
     return {
-        "sample_size_per_arm": per_arm,
-        "total_sample_size": per_arm * 2,
+        "sample_size_per_arm": max(control_n, treatment_n),
+        "control_sample_size": control_n,
+        "treatment_sample_size": treatment_n,
+        "total_sample_size": control_n + treatment_n,
+        "expected_control_share": control_share,
         "baseline_conversion": baseline,
         "treatment_conversion": treatment,
         "minimum_detectable_lift": lift,

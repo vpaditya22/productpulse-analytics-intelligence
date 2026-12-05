@@ -79,6 +79,7 @@ def test_required_sample_size_returns_equal_arm_counts():
 
     assert result["sample_size_per_arm"] > 0
     assert result["total_sample_size"] == 2 * result["sample_size_per_arm"]
+    assert result["control_sample_size"] == result["treatment_sample_size"]
     assert result["treatment_conversion"] == 0.15
 
 
@@ -98,11 +99,27 @@ def test_required_sample_size_grows_with_stricter_confidence_and_power():
         {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.9},
         {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "significance_level": 0.5},
         {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "power": 0.5},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "expected_control_share": 0},
+        {"baseline_conversion": 0.1, "minimum_detectable_lift": 0.1, "expected_control_share": 1},
     ],
 )
 def test_required_sample_size_rejects_invalid_design(kwargs):
     with pytest.raises(ValueError):
         required_sample_size(**kwargs)
+
+
+def test_required_sample_size_returns_asymmetric_targets_for_uneven_allocation():
+    result = required_sample_size(
+        0.12,
+        0.03,
+        expected_control_share=0.70,
+    )
+
+    assert result["control_sample_size"] > result["treatment_sample_size"]
+    assert result["expected_control_share"] == 0.70
+    assert result["total_sample_size"] == (
+        result["control_sample_size"] + result["treatment_sample_size"]
+    )
 
 
 def test_sample_size_progress_reports_remaining_users_per_arm():
