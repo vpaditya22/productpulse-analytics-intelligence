@@ -123,7 +123,7 @@ def test_required_sample_size_returns_asymmetric_targets_for_uneven_allocation()
 
 
 def test_sample_size_progress_reports_remaining_users_per_arm():
-    progress = sample_size_progress(500, 650, 320)
+    progress = sample_size_progress(500, 500, 650, 320)
 
     assert progress["control_remaining"] == 0
     assert progress["treatment_remaining"] == 180
@@ -133,16 +133,25 @@ def test_sample_size_progress_reports_remaining_users_per_arm():
 
 
 def test_sample_size_progress_caps_completion_at_target():
-    progress = sample_size_progress(100, 120, 110)
+    progress = sample_size_progress(100, 100, 120, 110)
 
     assert progress["complete"] is True
     assert progress["completion_fraction"] == 1.0
 
 
-@pytest.mark.parametrize("counts", [(0, 1, 1), (10, -1, 1)])
+@pytest.mark.parametrize("counts", [(0, 10, 1, 1), (10, 10, -1, 1)])
 def test_sample_size_progress_rejects_invalid_counts(counts):
     with pytest.raises(ValueError):
         sample_size_progress(*counts)
+
+
+def test_sample_size_progress_handles_unequal_arm_targets():
+    progress = sample_size_progress(700, 300, 650, 320)
+
+    assert progress["control_remaining"] == 50
+    assert progress["treatment_remaining"] == 0
+    assert progress["total_remaining"] == 50
+    assert progress["completion_fraction"] == pytest.approx(650 / 700)
 
 
 def test_activation_channel_summary_calculates_and_sorts_rates():

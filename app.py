@@ -146,9 +146,11 @@ try:
         plan_lift,
         significance_level=1 - confidence_level,
         power=plan_power,
+        expected_control_share=expected_control_share,
     )
     st.caption(
-        f"Planning estimate: {plan['sample_size_per_arm']:,} users per arm "
+        f"Planning estimate: {plan['control_sample_size']:,} control and "
+        f"{plan['treatment_sample_size']:,} treatment users "
         f"({plan['total_sample_size']:,} total) to detect a {plan_lift:.1%} lift "
         f"at {confidence_level:.0%} confidence and {plan_power:.0%} power."
     )
@@ -164,7 +166,8 @@ try:
             expected_control_share=expected_control_share,
         )
         enrollment = sample_size_progress(
-            plan["sample_size_per_arm"],
+            plan["control_sample_size"],
+            plan["treatment_sample_size"],
             int(counts.loc["control", "assigned"]),
             int(counts.loc["treatment", "assigned"]),
         )

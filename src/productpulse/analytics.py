@@ -193,19 +193,20 @@ def required_sample_size(
 
 
 def sample_size_progress(
-    required_per_arm: int,
+    required_control: int,
+    required_treatment: int,
     control_assigned: int,
     treatment_assigned: int,
 ) -> dict[str, int | bool | float]:
     """Compare current experiment enrollment with a per-arm sample-size target."""
-    values = (required_per_arm, control_assigned, treatment_assigned)
+    values = (required_control, required_treatment, control_assigned, treatment_assigned)
     if any(isinstance(value, bool) or not isinstance(value, Integral) for value in values):
         raise TypeError("Experiment enrollment counts must be integers.")
-    if required_per_arm <= 0 or control_assigned < 0 or treatment_assigned < 0:
+    if required_control <= 0 or required_treatment <= 0 or control_assigned < 0 or treatment_assigned < 0:
         raise ValueError("Required sample size must be positive and assigned counts non-negative.")
-    control_remaining = max(0, required_per_arm - control_assigned)
-    treatment_remaining = max(0, required_per_arm - treatment_assigned)
-    progress = min(control_assigned / required_per_arm, treatment_assigned / required_per_arm, 1.0)
+    control_remaining = max(0, required_control - control_assigned)
+    treatment_remaining = max(0, required_treatment - treatment_assigned)
+    progress = min(control_assigned / required_control, treatment_assigned / required_treatment, 1.0)
     return {
         "control_remaining": control_remaining,
         "treatment_remaining": treatment_remaining,
