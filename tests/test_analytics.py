@@ -5,6 +5,7 @@ import pytest
 
 from productpulse.analytics import (
     activation_channel_summary,
+    activation_time_summary,
     required_sample_size,
     sample_ratio_test,
     sample_size_progress,
@@ -178,6 +179,46 @@ def test_activation_channel_summary_calculates_and_sorts_rates():
 def test_activation_channel_summary_rejects_invalid_aggregates(source):
     with pytest.raises(ValueError):
         activation_channel_summary(source)
+
+
+def test_activation_time_summary_adds_days_and_sorts_channels():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic", "referral"],
+        "activated_users": [20, 10],
+        "median_hours_to_activate": [48.0, 12.0],
+    })
+
+    result = activation_time_summary(source)
+
+    assert result.acquisition_channel.tolist() == ["referral", "organic"]
+    assert result.median_days_to_activate.tolist() == pytest.approx([0.5, 2.0])
+
+
+def test_activation_time_summary_allows_channels_without_activations():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic"],
+        "activated_users": [0],
+        "median_hours_to_activate": [None],
+    })
+
+    result = activation_time_summary(source)
+
+    assert pd.isna(result.loc[0, "median_days_to_activate"])
+
+
+@pytest.mark.parametrize(
+    ("activated_users", "median_hours"),
+    [(-1, 2), (1, -2), (1, float("inf")), (1, None)],
+)
+def test_activation_time_summary_rejects_invalid_time_aggregates(activated_users, median_hours):
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic"],
+        "activated_users": [activated_users],
+        "median_hours_to_activate": [median_hours],
+    })
+
+    with pytest.raises(ValueError):
+        activation_time_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])

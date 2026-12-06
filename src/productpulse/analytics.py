@@ -241,3 +241,35 @@ def activation_channel_summary(channel_counts: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("Activated users cannot exceed signups.")
     summary["activation_rate"] = summary["activated"] / summary["signups"]
     return summary.sort_values(["activation_rate", "acquisition_channel"], ascending=[False, True]).reset_index(drop=True)
+
+
+def activation_time_summary(channel_times: pd.DataFrame) -> pd.DataFrame:
+    """Validate channel activation-time aggregates and add a day-scale view."""
+    if not isinstance(channel_times, pd.DataFrame):
+        raise TypeError("Channel activation times must be provided as a pandas DataFrame.")
+    required = {"acquisition_channel", "activated_users", "median_hours_to_activate"}
+    missing = required - set(channel_times.columns)
+    if missing:
+        raise ValueError(f"Channel activation times are missing fields: {', '.join(sorted(missing))}")
+    summary = channel_times[["acquisition_channel", "activated_users", "median_hours_to_activate"]].copy()
+    summary["acquisition_channel"] = summary["acquisition_channel"].astype("string").str.strip()
+    if summary["acquisition_channel"].isna().any() or summary["acquisition_channel"].eq("").any():
+        raise ValueError("Acquisition channel names must be non-empty.")
+    if summary["acquisition_channel"].duplicated().any():
+        raise ValueError("Activation-time aggregates must contain one row per channel.")
+    activated = pd.to_numeric(summary["activated_users"], errors="coerce")
+    if activated.isna().any() or activated.mod(1).ne(0).any() or activated.lt(0).any():
+        raise ValueError("Activated-user counts must be non-negative whole numbers.")
+    summary["activated_users"] = activated.astype(int)
+    median_hours = pd.to_numeric(summary["median_hours_to_activate"], errors="coerce")
+    has_activations = summary["activated_users"].gt(0)
+    if median_hours.loc[has_activations].isna().any() or not median_hours.loc[has_activations].map(math.isfinite).all():
+        raise ValueError("Median activation times must be finite when activations are present.")
+    if median_hours.loc[has_activations].lt(0).any():
+        raise ValueError("Median activation times cannot be negative.")
+    summary["median_hours_to_activate"] = median_hours
+    summary["median_days_to_activate"] = median_hours / 24
+    return summary.sort_values(
+        ["median_hours_to_activate", "acquisition_channel"],
+        na_position="last",
+    ).reset_index(drop=True)
