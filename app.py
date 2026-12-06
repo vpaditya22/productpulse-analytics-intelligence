@@ -7,6 +7,7 @@ import streamlit as st
 
 from productpulse.analytics import (
     activation_channel_summary,
+    activation_time_summary,
     query_df,
     required_sample_size,
     sample_ratio_test,
@@ -108,6 +109,43 @@ try:
     )
     channel_chart.update_yaxes(tickformat=".0%", range=[0, 1])
     st.plotly_chart(channel_chart, use_container_width=True)
+
+    st.subheader("Time to activation by channel")
+    activation_times = query_df("""
+        WITH customer_activation AS (
+          SELECT c.customer_id,
+                 c.acquisition_channel,
+                 c.created_at::timestamp AT TIME ZONE 'UTC' AS signup_at,
+                 MIN(e.occurred_at) FILTER (
+                   WHERE e.event_name = 'onboarding_complete'
+                 ) AS activated_at
+          FROM customers c
+          LEFT JOIN events e ON e.customer_id = c.customer_id
+          GROUP BY c.customer_id, c.acquisition_channel, c.created_at
+        )
+        SELECT acquisition_channel,
+               COUNT(*) FILTER (WHERE activated_at IS NOT NULL) AS activated_users,
+               percentile_cont(0.5) WITHIN GROUP (
+                 ORDER BY EXTRACT(EPOCH FROM (activated_at - signup_at)) / 3600
+               ) FILTER (WHERE activated_at IS NOT NULL) AS median_hours_to_activate
+        FROM customer_activation
+        GROUP BY acquisition_channel
+        ORDER BY acquisition_channel
+    """)
+    activation_time_data = activation_time_summary(activation_times)
+    st.caption("Median time is measured from signup to the first onboarding-complete event, among activated customers.")
+    time_chart = px.bar(
+        activation_time_data,
+        x="acquisition_channel",
+        y="median_days_to_activate",
+        hover_data=["activated_users", "median_hours_to_activate"],
+        title="Median days to onboarding completion",
+        labels={
+            "acquisition_channel": "Acquisition channel",
+            "median_days_to_activate": "Median days",
+        },
+    )
+    st.plotly_chart(time_chart, use_container_width=True)
 
     st.subheader("A/B experiment: onboarding conversion")
     confidence_level = st.select_slider(
