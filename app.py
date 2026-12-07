@@ -10,6 +10,7 @@ from productpulse.analytics import (
     activation_time_summary,
     query_df,
     required_sample_size,
+    revenue_channel_summary,
     sample_ratio_test,
     sample_size_progress,
     two_proportion_test,
@@ -146,6 +147,35 @@ try:
         },
     )
     st.plotly_chart(time_chart, use_container_width=True)
+
+    st.subheader("Monthly recurring revenue by acquisition channel")
+    channel_revenue = query_df("""
+        SELECT c.acquisition_channel,
+               COUNT(DISTINCT s.customer_id) FILTER (
+                 WHERE s.status = 'active'
+               ) AS active_customers,
+               COALESCE(SUM(s.monthly_price) FILTER (
+                 WHERE s.status = 'active'
+               ), 0) AS mrr
+        FROM customers c
+        LEFT JOIN subscriptions s ON s.customer_id = c.customer_id
+        GROUP BY c.acquisition_channel
+        ORDER BY c.acquisition_channel
+    """)
+    revenue_summary = revenue_channel_summary(channel_revenue)
+    revenue_chart = px.bar(
+        revenue_summary,
+        x="acquisition_channel",
+        y="mrr",
+        hover_data=["active_customers", "mrr_per_active_customer"],
+        title="Active subscription revenue by acquisition channel",
+        labels={
+            "acquisition_channel": "Acquisition channel",
+            "mrr": "Monthly recurring revenue ($)",
+        },
+    )
+    revenue_chart.update_yaxes(tickprefix="$")
+    st.plotly_chart(revenue_chart, use_container_width=True)
 
     st.subheader("A/B experiment: onboarding conversion")
     confidence_level = st.select_slider(
