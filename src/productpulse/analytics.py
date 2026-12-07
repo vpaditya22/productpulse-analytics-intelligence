@@ -273,3 +273,34 @@ def activation_time_summary(channel_times: pd.DataFrame) -> pd.DataFrame:
         ["median_hours_to_activate", "acquisition_channel"],
         na_position="last",
     ).reset_index(drop=True)
+
+
+def revenue_channel_summary(channel_revenue: pd.DataFrame) -> pd.DataFrame:
+    """Validate active subscription aggregates and calculate MRR per customer."""
+    if not isinstance(channel_revenue, pd.DataFrame):
+        raise TypeError("Channel revenue must be provided as a pandas DataFrame.")
+    required = {"acquisition_channel", "active_customers", "mrr"}
+    missing = required - set(channel_revenue.columns)
+    if missing:
+        raise ValueError(f"Channel revenue is missing fields: {', '.join(sorted(missing))}")
+    summary = channel_revenue[["acquisition_channel", "active_customers", "mrr"]].copy()
+    summary["acquisition_channel"] = summary["acquisition_channel"].astype("string").str.strip()
+    if summary["acquisition_channel"].isna().any() or summary["acquisition_channel"].eq("").any():
+        raise ValueError("Acquisition channel names must be non-empty.")
+    if summary["acquisition_channel"].duplicated().any():
+        raise ValueError("Revenue aggregates must contain one row per acquisition channel.")
+    customers = pd.to_numeric(summary["active_customers"], errors="coerce")
+    revenue = pd.to_numeric(summary["mrr"], errors="coerce")
+    if customers.isna().any() or customers.mod(1).ne(0).any() or customers.lt(0).any():
+        raise ValueError("Active customer counts must be non-negative whole numbers.")
+    if revenue.isna().any() or not revenue.map(math.isfinite).all() or revenue.lt(0).any():
+        raise ValueError("Monthly recurring revenue must be finite and non-negative.")
+    summary["active_customers"] = customers.astype(int)
+    summary["mrr"] = revenue.astype(float)
+    summary["mrr_per_active_customer"] = summary["mrr"].div(
+        summary["active_customers"].replace(0, math.nan)
+    ).fillna(0.0)
+    return summary.sort_values(
+        ["mrr", "acquisition_channel"],
+        ascending=[False, True],
+    ).reset_index(drop=True)

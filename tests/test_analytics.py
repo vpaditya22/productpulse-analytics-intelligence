@@ -7,6 +7,7 @@ from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
     required_sample_size,
+    revenue_channel_summary,
     sample_ratio_test,
     sample_size_progress,
     two_proportion_test,
@@ -219,6 +220,46 @@ def test_activation_time_summary_rejects_invalid_time_aggregates(activated_users
 
     with pytest.raises(ValueError):
         activation_time_summary(source)
+
+
+def test_revenue_channel_summary_calculates_mrr_per_active_customer():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic", "referral"],
+        "active_customers": [10, 4],
+        "mrr": [500.0, 320.0],
+    })
+
+    result = revenue_channel_summary(source)
+
+    assert result.acquisition_channel.tolist() == ["organic", "referral"]
+    assert result.mrr_per_active_customer.tolist() == pytest.approx([50.0, 80.0])
+
+
+def test_revenue_channel_summary_handles_no_active_customers():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic"],
+        "active_customers": [0],
+        "mrr": [0.0],
+    })
+
+    result = revenue_channel_summary(source)
+
+    assert result.loc[0, "mrr_per_active_customer"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("customers", "mrr"),
+    [(-1, 10), (1.5, 10), (1, -1), (1, float("inf"))],
+)
+def test_revenue_channel_summary_rejects_invalid_aggregates(customers, mrr):
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic"],
+        "active_customers": [customers],
+        "mrr": [mrr],
+    })
+
+    with pytest.raises(ValueError):
+        revenue_channel_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
