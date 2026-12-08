@@ -9,6 +9,7 @@ from productpulse.etl import (
     validate_csv_headers,
     validate_csv_primary_keys,
     validate_csv_references,
+    validate_csv_types,
 )
 
 
@@ -132,5 +133,26 @@ def test_validate_csv_domains_rejects_invalid_categorical_values(monkeypatch, ta
 
     with pytest.raises(ValueError, match=message):
         validate_csv_domains(Path("demo-csv"))
+
+
+@pytest.mark.parametrize(
+    ("table", "row", "message"),
+    [
+        ("customers", "C00001,not-a-date,organic,US,free,true", "Invalid created_at date"),
+        ("events", "E00001,C00001,signup,not-a-timestamp,", "Invalid occurred_at timestamp"),
+        ("subscriptions", "S00001,C00001,2025-01-01,,free,abc,active", "Invalid monthly_price"),
+        ("subscriptions", "S00001,C00001,2025-01-01,,free,-1,active", "Invalid monthly_price"),
+        ("experiment_assignments", "EXP-1,C00001,control,not-a-timestamp,false", "Invalid exposed_at timestamp"),
+    ],
+)
+def test_validate_csv_types_rejects_invalid_dates_timestamps_and_prices(
+    monkeypatch, table, row, message
+):
+    rows = {"customers": ["C00001,2025-01-01,organic,US,free,true"]}
+    rows[table] = [row]
+    _mock_csv_files(monkeypatch, rows=rows)
+
+    with pytest.raises(ValueError, match=message):
+        validate_csv_types(Path("demo-csv"))
 
 

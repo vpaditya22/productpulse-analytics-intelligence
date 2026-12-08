@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from productpulse.config import database_url
@@ -146,9 +148,58 @@ def validate_csv_domains(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, P
     return paths
 
 
+def validate_csv_types(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
+    """Reject malformed dates, timestamps, and prices before the database load."""
+    paths = validate_csv_domains(data_dir)
+    date_fields = {
+        "customers": ("created_at",),
+        "subscriptions": ("started_at", "ended_at"),
+    }
+    timestamp_fields = {
+        "events": ("occurred_at",),
+        "experiment_assignments": ("exposed_at",),
+    }
+    for table in TABLE_COLUMNS:
+        with paths[table].open(newline="", encoding="utf-8") as csv_file:
+            for line_number, row in enumerate(csv.DictReader(csv_file), start=2):
+                for field in date_fields.get(table, ()):
+                    value = (row.get(field) or "").strip()
+                    if not value and table == "subscriptions" and field == "ended_at":
+                        continue
+                    try:
+                        date.fromisoformat(value)
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"Invalid {field} date in {table}.csv at line {line_number}."
+                        ) from exc
+                for field in timestamp_fields.get(table, ()):
+                    value = (row.get(field) or "").strip()
+                    try:
+                        timestamp = f"{value[:-1]}+00:00" if value.endswith("Z") else value
+                        datetime.fromisoformat(timestamp)
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"Invalid {field} timestamp in {table}.csv at line {line_number}."
+                        ) from exc
+                if table == "subscriptions":
+                    value = (row.get("monthly_price") or "").strip()
+                    try:
+                        price = Decimal(value)
+                    except InvalidOperation as exc:
+                        raise ValueError(
+                            f"Invalid monthly_price in subscriptions.csv at line {line_number}."
+                        ) from exc
+                    if not price.is_finite() or price < 0:
+                        raise ValueError(
+                            f"Invalid monthly_price in subscriptions.csv at line {line_number}; "
+                            "expected a finite, non-negative amount."
+                        )
+    return paths
+
+
 def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -> dict[str, int]:
     """Create tables and transactionally replace them from generated CSV files."""
-    file_paths = validate_csv_domains(data_dir)
+    file_paths = validate_csv_types(data_dir)
     import psycopg
     from psycopg import sql
 
