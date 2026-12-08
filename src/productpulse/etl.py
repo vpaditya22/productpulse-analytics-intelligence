@@ -7,7 +7,7 @@ import csv
 from pathlib import Path
 
 from productpulse.config import database_url
-from productpulse.synthetic import write_csvs
+from productpulse.synthetic import CHANNELS, EVENTS, FEATURES, PLANS, write_csvs
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATA_DIR = ROOT / "data" / "generated"
@@ -91,9 +91,64 @@ def validate_csv_references(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str
     return paths
 
 
+def validate_csv_domains(data_dir: str | Path = DEFAULT_DATA_DIR) -> dict[str, Path]:
+    """Reject unsupported categorical values before the database is truncated."""
+    paths = validate_csv_references(data_dir)
+    allowed = {
+        ("customers", "acquisition_channel"): set(CHANNELS),
+        ("customers", "plan"): {plan for plan, _ in PLANS},
+        ("events", "event_name"): set(EVENTS),
+        ("subscriptions", "plan"): {plan for plan, _ in PLANS},
+        ("subscriptions", "status"): {"active", "cancelled", "past_due"},
+        ("experiment_assignments", "variant"): {"control", "treatment"},
+    }
+    for table in TABLE_COLUMNS:
+        with paths[table].open(newline="", encoding="utf-8") as csv_file:
+            for line_number, row in enumerate(csv.DictReader(csv_file), start=2):
+                for (allowed_table, field), values in allowed.items():
+                    if table != allowed_table:
+                        continue
+                    value = (row.get(field) or "").strip()
+                    if value not in values:
+                        choices = ", ".join(sorted(values))
+                        raise ValueError(
+                            f"Unsupported {field} {value!r} in {table}.csv at line {line_number}; "
+                            f"expected one of: {choices}."
+                        )
+                if table == "customers":
+                    country = (row.get("country") or "").strip()
+                    if len(country) != 2 or not country.isalpha() or not country.isupper():
+                        raise ValueError(
+                            f"Invalid country code in customers.csv at line {line_number}."
+                        )
+                    synthetic_flag = (row.get("is_synthetic") or "").strip().casefold()
+                    if synthetic_flag not in {"true", "false"}:
+                        raise ValueError(
+                            f"Invalid is_synthetic boolean in customers.csv at line {line_number}."
+                        )
+                elif table == "events":
+                    event_name = (row.get("event_name") or "").strip()
+                    feature_name = (row.get("feature_name") or "").strip()
+                    if event_name == "feature_used" and feature_name not in FEATURES:
+                        raise ValueError(
+                            f"Invalid feature_name in events.csv at line {line_number}."
+                        )
+                    if event_name != "feature_used" and feature_name:
+                        raise ValueError(
+                            f"Unexpected feature_name in events.csv at line {line_number}."
+                        )
+                elif table == "experiment_assignments":
+                    converted = (row.get("converted") or "").strip().casefold()
+                    if converted not in {"true", "false"}:
+                        raise ValueError(
+                            f"Invalid converted boolean in experiment_assignments.csv at line {line_number}."
+                        )
+    return paths
+
+
 def load_csvs(data_dir: str | Path = DEFAULT_DATA_DIR, url: str | None = None) -> dict[str, int]:
     """Create tables and transactionally replace them from generated CSV files."""
-    file_paths = validate_csv_references(data_dir)
+    file_paths = validate_csv_domains(data_dir)
     import psycopg
     from psycopg import sql
 

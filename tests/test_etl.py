@@ -5,6 +5,7 @@ import pytest
 
 from productpulse.etl import (
     TABLE_COLUMNS,
+    validate_csv_domains,
     validate_csv_headers,
     validate_csv_primary_keys,
     validate_csv_references,
@@ -111,5 +112,25 @@ def test_validate_csv_references_accepts_customer_references(monkeypatch):
     paths = validate_csv_references(Path("demo-csv"))
 
     assert set(paths) == set(TABLE_COLUMNS)
+
+
+@pytest.mark.parametrize(
+    ("table", "row", "message"),
+    [
+        ("customers", "C00001,2025-01-01,organic,US,unknown,true", "Unsupported plan.*customers.csv"),
+        ("customers", "C00001,2025-01-01,unknown,US,free,true", "Unsupported acquisition_channel.*customers.csv"),
+        ("customers", "C00001,2025-01-01,organic,USA,free,true", "Invalid country code"),
+        ("customers", "C00001,2025-01-01,organic,US,free,yes", "Invalid is_synthetic boolean"),
+        ("events", "E00001,C00001,unknown,2025-01-01T00:00:00+00:00,", "Unsupported event_name.*events.csv"),
+        ("events", "E00001,C00001,feature_used,2025-01-01T00:00:00+00:00,unknown", "Invalid feature_name"),
+    ],
+)
+def test_validate_csv_domains_rejects_invalid_categorical_values(monkeypatch, table, row, message):
+    rows = {"customers": ["C00001,2025-01-01,organic,US,free,true"]}
+    rows[table] = [row]
+    _mock_csv_files(monkeypatch, rows=rows)
+
+    with pytest.raises(ValueError, match=message):
+        validate_csv_domains(Path("demo-csv"))
 
 
