@@ -8,6 +8,7 @@ import streamlit as st
 from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
+    monthly_stickiness_summary,
     query_df,
     required_sample_size,
     revenue_channel_summary,
@@ -65,6 +66,55 @@ try:
         st.subheader("Feature adoption")
         features = query_df("SELECT feature_name,COUNT(DISTINCT customer_id) users FROM events WHERE event_name='feature_used' GROUP BY 1 ORDER BY 2 DESC")
         st.plotly_chart(px.bar(features, x="users", y="feature_name", orientation="h"), use_container_width=True)
+
+    st.subheader("Monthly engagement stickiness")
+    monthly_activity = query_df("""
+        WITH event_days AS (
+          SELECT (occurred_at AT TIME ZONE 'UTC')::date AS day, customer_id
+          FROM events
+        ), calendar AS (
+          SELECT generate_series(
+            date_trunc('month', MIN(day)::timestamp),
+            MAX(day)::timestamp,
+            INTERVAL '1 day'
+          )::date AS day
+          FROM event_days
+        ), daily_activity AS (
+          SELECT day, COUNT(DISTINCT customer_id) AS dau
+          FROM event_days GROUP BY day
+        ), monthly_active AS (
+          SELECT date_trunc('month', day::timestamp)::date AS month,
+                 COUNT(DISTINCT customer_id) AS mau
+          FROM event_days GROUP BY 1
+        ), monthly_average_daily AS (
+          SELECT date_trunc('month', calendar.day::timestamp)::date AS month,
+                 AVG(COALESCE(daily_activity.dau, 0)) AS average_dau
+          FROM calendar
+          LEFT JOIN daily_activity USING (day)
+          GROUP BY 1
+        )
+        SELECT monthly_average_daily.month,
+               monthly_average_daily.average_dau,
+               monthly_active.mau
+        FROM monthly_average_daily
+        JOIN monthly_active USING (month)
+        ORDER BY month
+    """)
+    stickiness = monthly_stickiness_summary(monthly_activity)
+    if stickiness.empty:
+        st.info("No event activity is available to calculate monthly stickiness.")
+    else:
+        stickiness_chart = px.line(
+            stickiness,
+            x="month",
+            y="stickiness_rate",
+            markers=True,
+            hover_data=["average_dau", "mau"],
+            title="Average daily active users as a share of monthly active users",
+            labels={"month": "Month", "stickiness_rate": "DAU / MAU"},
+        )
+        stickiness_chart.update_yaxes(tickformat=".0%", range=[0, 1])
+        st.plotly_chart(stickiness_chart, use_container_width=True)
 
     st.subheader("Retention by signup cohort")
     retention = query_df("""
