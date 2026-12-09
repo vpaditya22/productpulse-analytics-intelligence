@@ -6,6 +6,7 @@ import pytest
 from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
+    monthly_stickiness_summary,
     required_sample_size,
     revenue_channel_summary,
     sample_ratio_test,
@@ -260,6 +261,44 @@ def test_revenue_channel_summary_rejects_invalid_aggregates(customers, mrr):
 
     with pytest.raises(ValueError):
         revenue_channel_summary(source)
+
+
+def test_monthly_stickiness_summary_calculates_and_sorts_engagement_rate():
+    source = pd.DataFrame({
+        "month": ["2026-02-01", "2026-01-01"],
+        "average_dau": [20.0, 15.0],
+        "mau": [100, 50],
+    })
+
+    result = monthly_stickiness_summary(source)
+
+    assert result.month.tolist() == list(pd.to_datetime(["2026-01-01", "2026-02-01"]))
+    assert result.stickiness_rate.tolist() == pytest.approx([0.30, 0.20])
+
+
+def test_monthly_stickiness_summary_defines_zero_mau_rate_as_zero():
+    result = monthly_stickiness_summary(pd.DataFrame({
+        "month": ["2026-01-01"],
+        "average_dau": [0],
+        "mau": [0],
+    }))
+
+    assert result.loc[0, "stickiness_rate"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("average_dau", "mau"),
+    [(-1, 10), (11, 10), (1, -1), (1, 1.5), (float("inf"), 10)],
+)
+def test_monthly_stickiness_summary_rejects_invalid_counts(average_dau, mau):
+    source = pd.DataFrame({
+        "month": ["2026-01-01"],
+        "average_dau": [average_dau],
+        "mau": [mau],
+    })
+
+    with pytest.raises(ValueError):
+        monthly_stickiness_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])

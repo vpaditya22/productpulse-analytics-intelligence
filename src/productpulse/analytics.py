@@ -304,3 +304,35 @@ def revenue_channel_summary(channel_revenue: pd.DataFrame) -> pd.DataFrame:
         ["mrr", "acquisition_channel"],
         ascending=[False, True],
     ).reset_index(drop=True)
+
+
+def monthly_stickiness_summary(monthly_activity: pd.DataFrame) -> pd.DataFrame:
+    """Validate monthly DAU/MAU aggregates and calculate average engagement stickiness."""
+    if not isinstance(monthly_activity, pd.DataFrame):
+        raise TypeError("Monthly activity must be provided as a pandas DataFrame.")
+    required = {"month", "average_dau", "mau"}
+    missing = required - set(monthly_activity.columns)
+    if missing:
+        raise ValueError(f"Monthly activity is missing fields: {', '.join(sorted(missing))}")
+
+    summary = monthly_activity[["month", "average_dau", "mau"]].copy()
+    summary["month"] = pd.to_datetime(summary["month"], errors="coerce")
+    if summary["month"].isna().any():
+        raise ValueError("Monthly activity dates must be valid.")
+    summary["month"] = summary["month"].dt.to_period("M").dt.to_timestamp()
+    if summary["month"].duplicated().any():
+        raise ValueError("Monthly activity must contain one row per month.")
+
+    average_dau = pd.to_numeric(summary["average_dau"], errors="coerce")
+    mau = pd.to_numeric(summary["mau"], errors="coerce")
+    if average_dau.isna().any() or not average_dau.map(math.isfinite).all() or average_dau.lt(0).any():
+        raise ValueError("Average daily active users must be finite and non-negative.")
+    if mau.isna().any() or not mau.map(math.isfinite).all() or mau.mod(1).ne(0).any() or mau.lt(0).any():
+        raise ValueError("Monthly active users must be non-negative whole numbers.")
+    if average_dau.gt(mau).any():
+        raise ValueError("Average daily active users cannot exceed monthly active users.")
+
+    summary["average_dau"] = average_dau
+    summary["mau"] = mau.astype(int)
+    summary["stickiness_rate"] = average_dau.div(mau.replace(0, math.nan)).fillna(0.0)
+    return summary.sort_values("month").reset_index(drop=True)
