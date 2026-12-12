@@ -9,6 +9,7 @@ from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
     monthly_stickiness_summary,
+    plan_conversion_summary,
     query_df,
     required_sample_size,
     revenue_channel_summary,
@@ -226,6 +227,30 @@ try:
     )
     revenue_chart.update_yaxes(tickprefix="$")
     st.plotly_chart(revenue_chart, use_container_width=True)
+
+    st.subheader("Active subscription rate by customer plan")
+    plan_counts = query_df("""
+        SELECT c.plan,
+               COUNT(DISTINCT c.customer_id) AS customers,
+               COUNT(DISTINCT s.customer_id) FILTER (
+                 WHERE s.status = 'active'
+               ) AS paid_customers
+        FROM customers c
+        LEFT JOIN subscriptions s ON s.customer_id = c.customer_id
+        GROUP BY c.plan
+        ORDER BY c.plan
+    """)
+    plan_summary = plan_conversion_summary(plan_counts)
+    plan_chart = px.bar(
+        plan_summary,
+        x="plan",
+        y="conversion_rate",
+        hover_data=["customers", "paid_customers"],
+        title="Customers with an active subscription by customer plan",
+        labels={"plan": "Customer plan", "conversion_rate": "Active subscription rate"},
+    )
+    plan_chart.update_yaxes(tickformat=".0%", range=[0, 1])
+    st.plotly_chart(plan_chart, use_container_width=True)
 
     st.subheader("A/B experiment: onboarding conversion")
     confidence_level = st.select_slider(
