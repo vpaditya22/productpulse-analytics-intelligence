@@ -336,3 +336,36 @@ def monthly_stickiness_summary(monthly_activity: pd.DataFrame) -> pd.DataFrame:
     summary["mau"] = mau.astype(int)
     summary["stickiness_rate"] = average_dau.div(mau.replace(0, math.nan)).fillna(0.0)
     return summary.sort_values("month").reset_index(drop=True)
+
+
+def plan_conversion_summary(plan_counts: pd.DataFrame) -> pd.DataFrame:
+    """Validate customer and active subscriber counts and calculate conversion by plan."""
+    if not isinstance(plan_counts, pd.DataFrame):
+        raise TypeError("Plan counts must be provided as a pandas DataFrame.")
+    required = {"plan", "customers", "paid_customers"}
+    missing = required - set(plan_counts.columns)
+    if missing:
+        raise ValueError(f"Plan counts are missing fields: {', '.join(sorted(missing))}")
+    summary = plan_counts[["plan", "customers", "paid_customers"]].copy()
+    summary["plan"] = summary["plan"].astype("string").str.strip()
+    if summary["plan"].isna().any() or summary["plan"].eq("").any():
+        raise ValueError("Plan names must be non-empty.")
+    if summary["plan"].duplicated().any():
+        raise ValueError("Plan counts must contain one row per plan.")
+
+    for field in ("customers", "paid_customers"):
+        numeric = pd.to_numeric(summary[field], errors="coerce")
+        if numeric.isna().any() or not numeric.map(math.isfinite).all() or numeric.mod(1).ne(0).any():
+            raise ValueError("Customer counts must be finite whole numbers.")
+        if numeric.lt(0).any():
+            raise ValueError("Customer counts cannot be negative.")
+        summary[field] = numeric.astype(int)
+    if summary["paid_customers"].gt(summary["customers"]).any():
+        raise ValueError("Paid customers cannot exceed customers in a plan.")
+    summary["conversion_rate"] = summary["paid_customers"].div(
+        summary["customers"].replace(0, math.nan)
+    ).fillna(0.0)
+    return summary.sort_values(
+        ["conversion_rate", "customers", "plan"],
+        ascending=[False, False, True],
+    ).reset_index(drop=True)

@@ -7,6 +7,7 @@ from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
     monthly_stickiness_summary,
+    plan_conversion_summary,
     required_sample_size,
     revenue_channel_summary,
     sample_ratio_test,
@@ -299,6 +300,40 @@ def test_monthly_stickiness_summary_rejects_invalid_counts(average_dau, mau):
 
     with pytest.raises(ValueError):
         monthly_stickiness_summary(source)
+
+
+def test_plan_conversion_summary_calculates_and_orders_conversion_rates():
+    source = pd.DataFrame({
+        "plan": ["free", "starter", "growth"],
+        "customers": [100, 20, 10],
+        "paid_customers": [0, 8, 7],
+    })
+
+    result = plan_conversion_summary(source)
+
+    assert result.plan.tolist() == ["growth", "starter", "free"]
+    assert result.conversion_rate.tolist() == pytest.approx([0.7, 0.4, 0.0])
+
+
+def test_plan_conversion_summary_handles_empty_plan():
+    result = plan_conversion_summary(pd.DataFrame({
+        "plan": ["scale"],
+        "customers": [0],
+        "paid_customers": [0],
+    }))
+
+    assert result.loc[0, "conversion_rate"] == 0.0
+
+
+@pytest.mark.parametrize(
+    ("customers", "paid"),
+    [(-1, 0), (2, 3), (1.5, 1), (1, float("inf"))],
+)
+def test_plan_conversion_summary_rejects_invalid_counts(customers, paid):
+    source = pd.DataFrame({"plan": ["starter"], "customers": [customers], "paid_customers": [paid]})
+
+    with pytest.raises(ValueError):
+        plan_conversion_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])
