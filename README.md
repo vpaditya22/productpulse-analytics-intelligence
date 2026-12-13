@@ -62,6 +62,8 @@ The dashboard compares a two-sided pooled two-proportion z-test for control and 
 
 ## Tests and checks
 
+For local database verification and reproducibility checks, follow the [analytics demo validation runbook](docs/DEMO_VALIDATION.md).
+
 ```powershell
 pytest -q
 ruff check src tests app.py
