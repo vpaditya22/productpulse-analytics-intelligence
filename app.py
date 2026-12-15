@@ -15,6 +15,7 @@ from productpulse.analytics import (
     revenue_channel_summary,
     sample_ratio_test,
     sample_size_progress,
+    subscription_movement_summary,
     two_proportion_test,
 )
 
@@ -251,6 +252,64 @@ try:
     )
     plan_chart.update_yaxes(tickformat=".0%", range=[0, 1])
     st.plotly_chart(plan_chart, use_container_width=True)
+
+    st.subheader("Monthly subscription movement")
+    subscription_movement = query_df("""
+        WITH bounds AS (
+          SELECT date_trunc('month', MIN(started_at)) AS first_month,
+                 date_trunc('month', GREATEST(MAX(started_at), COALESCE(MAX(ended_at), MAX(started_at)))) AS last_month
+          FROM subscriptions
+        ), months AS (
+          SELECT generate_series(first_month, last_month, INTERVAL '1 month')::date AS month
+          FROM bounds
+          WHERE first_month IS NOT NULL
+        )
+        SELECT months.month,
+               COUNT(s.subscription_id) FILTER (
+                 WHERE s.started_at >= months.month
+                   AND s.started_at < months.month + INTERVAL '1 month'
+               ) AS new_subscriptions,
+               COUNT(s.subscription_id) FILTER (
+                 WHERE s.ended_at >= months.month
+                   AND s.ended_at < months.month + INTERVAL '1 month'
+               ) AS churned_subscriptions,
+               COUNT(s.subscription_id) FILTER (
+                 WHERE s.started_at < months.month
+                   AND (s.ended_at IS NULL OR s.ended_at >= months.month)
+               ) AS active_at_start
+        FROM months
+        LEFT JOIN subscriptions s
+          ON s.started_at < months.month + INTERVAL '1 month'
+         AND (s.ended_at IS NULL OR s.ended_at >= months.month)
+        GROUP BY months.month
+        ORDER BY months.month
+    """)
+    movement_summary = subscription_movement_summary(subscription_movement)
+    if movement_summary.empty:
+        st.info("No subscriptions are available for monthly movement analysis.")
+    else:
+        st.plotly_chart(
+            px.bar(
+                movement_summary,
+                x="month",
+                y="net_adds",
+                title="Net subscription adds by month",
+                labels={"month": "Month", "net_adds": "Net adds"},
+            ),
+            use_container_width=True,
+        )
+        st.plotly_chart(
+            px.line(
+                movement_summary,
+                x="month",
+                y="churn_rate",
+                markers=True,
+                hover_data=["active_at_start", "churned_subscriptions"],
+                title="Monthly subscription churn rate",
+                labels={"month": "Month", "churn_rate": "Churn rate"},
+            ).update_yaxes(tickformat=".0%"),
+            use_container_width=True,
+        )
 
     st.subheader("A/B experiment: onboarding conversion")
     confidence_level = st.select_slider(
