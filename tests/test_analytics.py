@@ -12,6 +12,7 @@ from productpulse.analytics import (
     revenue_channel_summary,
     sample_ratio_test,
     sample_size_progress,
+    subscription_movement_summary,
     two_proportion_test,
 )
 
@@ -334,6 +335,45 @@ def test_plan_conversion_summary_rejects_invalid_counts(customers, paid):
 
     with pytest.raises(ValueError):
         plan_conversion_summary(source)
+
+
+def test_subscription_movement_summary_calculates_net_adds_and_churn_rate():
+    source = pd.DataFrame({
+        "month": ["2026-02-01", "2026-01-01"],
+        "active_at_start": [20, 10],
+        "new_subscriptions": [5, 4],
+        "churned_subscriptions": [2, 1],
+    })
+
+    result = subscription_movement_summary(source)
+
+    assert result.month.tolist() == list(pd.to_datetime(["2026-01-01", "2026-02-01"]))
+    assert result.net_adds.tolist() == [3, 3]
+    assert result.churn_rate.tolist() == pytest.approx([0.1, 0.1])
+
+
+def test_subscription_movement_summary_handles_no_opening_subscribers():
+    result = subscription_movement_summary(pd.DataFrame({
+        "month": ["2026-01-01"],
+        "active_at_start": [0],
+        "new_subscriptions": [2],
+        "churned_subscriptions": [0],
+    }))
+
+    assert result.loc[0, "churn_rate"] == 0.0
+
+
+@pytest.mark.parametrize("count", [-1, 1.5, float("inf"), "bad"])
+def test_subscription_movement_summary_rejects_invalid_counts(count):
+    source = pd.DataFrame({
+        "month": ["2026-01-01"],
+        "active_at_start": [count],
+        "new_subscriptions": [1],
+        "churned_subscriptions": [0],
+    })
+
+    with pytest.raises(ValueError):
+        subscription_movement_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])

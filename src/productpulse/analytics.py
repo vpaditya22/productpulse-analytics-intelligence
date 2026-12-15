@@ -369,3 +369,32 @@ def plan_conversion_summary(plan_counts: pd.DataFrame) -> pd.DataFrame:
         ["conversion_rate", "customers", "plan"],
         ascending=[False, False, True],
     ).reset_index(drop=True)
+
+
+def subscription_movement_summary(monthly_movement: pd.DataFrame) -> pd.DataFrame:
+    """Validate monthly subscription movements and calculate net adds and churn rate."""
+    if not isinstance(monthly_movement, pd.DataFrame):
+        raise TypeError("Monthly subscription movement must be a pandas DataFrame.")
+    required = {"month", "active_at_start", "new_subscriptions", "churned_subscriptions"}
+    missing = required - set(monthly_movement.columns)
+    if missing:
+        raise ValueError(f"Subscription movement is missing fields: {', '.join(sorted(missing))}")
+    summary = monthly_movement[["month", "active_at_start", "new_subscriptions", "churned_subscriptions"]].copy()
+    summary["month"] = pd.to_datetime(summary["month"], errors="coerce")
+    if summary["month"].isna().any():
+        raise ValueError("Subscription movement months must be valid dates.")
+    summary["month"] = summary["month"].dt.to_period("M").dt.to_timestamp()
+    if summary["month"].duplicated().any():
+        raise ValueError("Subscription movement must contain one row per month.")
+    for field in ("active_at_start", "new_subscriptions", "churned_subscriptions"):
+        numeric = pd.to_numeric(summary[field], errors="coerce")
+        if numeric.isna().any() or not numeric.map(math.isfinite).all() or numeric.mod(1).ne(0).any():
+            raise ValueError("Subscription movement counts must be finite whole numbers.")
+        if numeric.lt(0).any():
+            raise ValueError("Subscription movement counts cannot be negative.")
+        summary[field] = numeric.astype(int)
+    summary["net_adds"] = summary["new_subscriptions"] - summary["churned_subscriptions"]
+    summary["churn_rate"] = summary["churned_subscriptions"].div(
+        summary["active_at_start"].replace(0, math.nan)
+    ).fillna(0.0)
+    return summary.sort_values("month").reset_index(drop=True)
