@@ -6,6 +6,7 @@ import pytest
 from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
+    experiment_segment_summary,
     monthly_stickiness_summary,
     plan_conversion_summary,
     required_sample_size,
@@ -374,6 +375,43 @@ def test_subscription_movement_summary_rejects_invalid_counts(count):
 
     with pytest.raises(ValueError):
         subscription_movement_summary(source)
+
+
+def test_experiment_segment_summary_compares_conversion_within_each_segment():
+    source = pd.DataFrame({
+        "segment": ["free", "free", "starter", "starter"],
+        "variant": ["control", "treatment", "control", "treatment"],
+        "assigned": [100, 100, 50, 50],
+        "converted": [10, 15, 8, 10],
+    })
+
+    result = experiment_segment_summary(source)
+
+    assert result.segment.tolist() == ["free", "starter"]
+    assert result.absolute_lift.tolist() == pytest.approx([0.05, 0.04])
+    assert result.control_rate.tolist() == pytest.approx([0.1, 0.16])
+    assert result.treatment_rate.tolist() == pytest.approx([0.15, 0.2])
+
+
+def test_experiment_segment_summary_marks_missing_arm_as_incomplete():
+    source = pd.DataFrame({
+        "segment": ["free"], "variant": ["control"], "assigned": [10], "converted": [1]
+    })
+
+    result = experiment_segment_summary(source)
+
+    assert pd.isna(result.loc[0, "absolute_lift"])
+    assert not result.loc[0, "significant"]
+
+
+@pytest.mark.parametrize("converted", [-1, 11])
+def test_experiment_segment_summary_rejects_invalid_conversion_counts(converted):
+    source = pd.DataFrame({
+        "segment": ["free"], "variant": ["control"], "assigned": [10], "converted": [converted]
+    })
+
+    with pytest.raises(ValueError):
+        experiment_segment_summary(source)
 
 
 @pytest.mark.parametrize("counts", [(0, 100), (100, 0), (1.5, 100), (True, 100)])

@@ -398,3 +398,60 @@ def subscription_movement_summary(monthly_movement: pd.DataFrame) -> pd.DataFram
         summary["active_at_start"].replace(0, math.nan)
     ).fillna(0.0)
     return summary.sort_values("month").reset_index(drop=True)
+
+
+def experiment_segment_summary(segment_counts: pd.DataFrame) -> pd.DataFrame:
+    """Compare control and treatment conversion within each customer segment."""
+    if not isinstance(segment_counts, pd.DataFrame):
+        raise TypeError("Experiment segment counts must be provided as a pandas DataFrame.")
+    required = {"segment", "variant", "assigned", "converted"}
+    missing = required - set(segment_counts.columns)
+    if missing:
+        raise ValueError(f"Experiment segment counts are missing fields: {', '.join(sorted(missing))}")
+    frame = segment_counts[["segment", "variant", "assigned", "converted"]].copy()
+    frame["segment"] = frame["segment"].astype("string").str.strip()
+    frame["variant"] = frame["variant"].astype("string").str.strip().str.casefold()
+    if frame["segment"].isna().any() or frame["segment"].eq("").any():
+        raise ValueError("Experiment segment names must be non-empty.")
+    if not frame["variant"].isin(["control", "treatment"]).all():
+        raise ValueError("Experiment variants must be control or treatment.")
+    if frame.duplicated(["segment", "variant"]).any():
+        raise ValueError("Experiment counts must contain one row per segment and variant.")
+    for field in ("assigned", "converted"):
+        values = pd.to_numeric(frame[field], errors="coerce")
+        if values.isna().any() or not values.map(math.isfinite).all() or values.mod(1).ne(0).any() or values.lt(0).any():
+            raise ValueError("Experiment counts must be finite non-negative whole numbers.")
+        frame[field] = values.astype(int)
+    if frame["assigned"].eq(0).any():
+        raise ValueError("Each experiment variant must have at least one assigned user.")
+    if frame["converted"].gt(frame["assigned"]).any():
+        raise ValueError("Conversions cannot exceed assigned users.")
+
+    rows = []
+    for segment, group in frame.groupby("segment", sort=True):
+        arms = group.set_index("variant")
+        row = {"segment": str(segment)}
+        for variant in ("control", "treatment"):
+            if variant in arms.index:
+                arm = arms.loc[variant]
+                row[f"{variant}_assigned"] = int(arm["assigned"])
+                row[f"{variant}_converted"] = int(arm["converted"])
+                row[f"{variant}_rate"] = float(arm["converted"] / arm["assigned"])
+            else:
+                row[f"{variant}_assigned"] = 0
+                row[f"{variant}_converted"] = 0
+                row[f"{variant}_rate"] = math.nan
+        if row["control_assigned"] and row["treatment_assigned"]:
+            result = two_proportion_test(
+                row["control_converted"], row["control_assigned"],
+                row["treatment_converted"], row["treatment_assigned"],
+            )
+            row["absolute_lift"] = float(result["absolute_lift"])
+            row["p_value"] = float(result["p_value"])
+            row["significant"] = bool(result["significant"])
+        else:
+            row["absolute_lift"] = math.nan
+            row["p_value"] = math.nan
+            row["significant"] = False
+        rows.append(row)
+    return pd.DataFrame(rows)
