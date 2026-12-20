@@ -8,6 +8,7 @@ import streamlit as st
 from productpulse.analytics import (
     activation_channel_summary,
     activation_time_summary,
+    experiment_segment_summary,
     monthly_stickiness_summary,
     plan_conversion_summary,
     query_df,
@@ -357,6 +358,57 @@ try:
         f"at {confidence_level:.0%} confidence and {plan_power:.0%} power."
     )
     experiment = query_df("SELECT variant,COUNT(*) assigned,COUNT(*) FILTER(WHERE converted) converted FROM experiment_assignments WHERE experiment_id='EXP_ONBOARDING_01' GROUP BY 1 ORDER BY 1")
+    st.subheader("Onboarding experiment by customer plan")
+    segment_counts = query_df("""
+        SELECT c.plan AS segment,
+               ea.variant,
+               COUNT(*) AS assigned,
+               COUNT(*) FILTER (WHERE ea.converted) AS converted
+        FROM experiment_assignments ea
+        JOIN customers c USING (customer_id)
+        WHERE ea.experiment_id = 'EXP_ONBOARDING_01'
+        GROUP BY c.plan, ea.variant
+        ORDER BY c.plan, ea.variant
+    """)
+    segment_summary = experiment_segment_summary(segment_counts)
+    complete_segments = segment_summary.loc[segment_summary["absolute_lift"].notna()]
+    if complete_segments.empty:
+        st.info("No plan segment has both experiment variants assigned yet.")
+    else:
+        segment_rates = complete_segments.melt(
+            id_vars="segment",
+            value_vars=["control_rate", "treatment_rate"],
+            var_name="variant",
+            value_name="conversion_rate",
+        )
+        segment_rates["variant"] = segment_rates["variant"].map({
+            "control_rate": "Control",
+            "treatment_rate": "Treatment",
+        })
+        segment_chart = px.bar(
+            segment_rates,
+            x="segment",
+            y="conversion_rate",
+            color="variant",
+            barmode="group",
+            title="Onboarding conversion by plan and experiment variant",
+            labels={"segment": "Customer plan", "conversion_rate": "Conversion rate"},
+        )
+        segment_chart.update_yaxes(tickformat=".0%", range=[0, 1])
+        st.plotly_chart(segment_chart, use_container_width=True)
+        st.dataframe(
+            complete_segments[[
+                "segment", "control_assigned", "control_rate", "treatment_assigned",
+                "treatment_rate", "absolute_lift", "p_value", "significant",
+            ]].style.format({
+                "control_rate": "{:.1%}",
+                "treatment_rate": "{:.1%}",
+                "absolute_lift": "{:+.1%}",
+                "p_value": "{:.3f}",
+            }),
+            hide_index=True,
+            use_container_width=True,
+        )
     if set(experiment.variant) == {"control", "treatment"}:
         counts = experiment.set_index("variant")
         result = two_proportion_test(int(counts.loc["control", "converted"]), int(counts.loc["control", "assigned"]),
