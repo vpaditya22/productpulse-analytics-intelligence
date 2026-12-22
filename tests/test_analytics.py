@@ -11,6 +11,7 @@ from productpulse.analytics import (
     plan_conversion_summary,
     required_sample_size,
     revenue_channel_summary,
+    revenue_concentration_summary,
     sample_ratio_test,
     sample_size_progress,
     subscription_movement_summary,
@@ -375,6 +376,36 @@ def test_subscription_movement_summary_rejects_invalid_counts(count):
 
     with pytest.raises(ValueError):
         subscription_movement_summary(source)
+
+
+def test_revenue_concentration_summary_calculates_ordered_mrr_shares():
+    source = pd.DataFrame({
+        "acquisition_channel": ["organic", "paid", "referral"],
+        "mrr": [500, 300, 200],
+    })
+
+    result = revenue_concentration_summary(source)
+
+    assert result.acquisition_channel.tolist() == ["organic", "paid", "referral"]
+    assert result.mrr_share.tolist() == pytest.approx([0.5, 0.3, 0.2])
+    assert result.cumulative_mrr_share.tolist() == pytest.approx([0.5, 0.8, 1.0])
+
+
+def test_revenue_concentration_summary_handles_zero_revenue():
+    result = revenue_concentration_summary(pd.DataFrame({
+        "acquisition_channel": ["organic"], "mrr": [0]
+    }))
+
+    assert result.loc[0, "mrr_share"] == 0
+    assert result.loc[0, "cumulative_mrr_share"] == 0
+
+
+@pytest.mark.parametrize("mrr", [-1, float("inf"), "bad"])
+def test_revenue_concentration_summary_rejects_invalid_mrr(mrr):
+    with pytest.raises(ValueError):
+        revenue_concentration_summary(pd.DataFrame({
+            "acquisition_channel": ["organic"], "mrr": [mrr]
+        }))
 
 
 def test_experiment_segment_summary_compares_conversion_within_each_segment():

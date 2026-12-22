@@ -455,3 +455,28 @@ def experiment_segment_summary(segment_counts: pd.DataFrame) -> pd.DataFrame:
             row["significant"] = False
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def revenue_concentration_summary(channel_revenue: pd.DataFrame) -> pd.DataFrame:
+    """Calculate each channel's MRR share and its cumulative Pareto contribution."""
+    if not isinstance(channel_revenue, pd.DataFrame):
+        raise TypeError("Channel revenue must be provided as a pandas DataFrame.")
+    required = {"acquisition_channel", "mrr"}
+    missing = required - set(channel_revenue.columns)
+    if missing:
+        raise ValueError(f"Channel revenue is missing fields: {', '.join(sorted(missing))}")
+    summary = channel_revenue[["acquisition_channel", "mrr"]].copy()
+    summary["acquisition_channel"] = summary["acquisition_channel"].astype("string").str.strip()
+    if summary["acquisition_channel"].isna().any() or summary["acquisition_channel"].eq("").any():
+        raise ValueError("Acquisition channel names must be non-empty.")
+    if summary["acquisition_channel"].duplicated().any():
+        raise ValueError("Revenue concentration input must contain one row per channel.")
+    mrr = pd.to_numeric(summary["mrr"], errors="coerce")
+    if mrr.isna().any() or not mrr.map(math.isfinite).all() or mrr.lt(0).any():
+        raise ValueError("Monthly recurring revenue must be finite and non-negative.")
+    summary["mrr"] = mrr.astype(float)
+    total = float(summary["mrr"].sum())
+    summary = summary.sort_values(["mrr", "acquisition_channel"], ascending=[False, True]).reset_index(drop=True)
+    summary["mrr_share"] = summary["mrr"].div(total) if total > 0 else 0.0
+    summary["cumulative_mrr_share"] = summary["mrr_share"].cumsum()
+    return summary
