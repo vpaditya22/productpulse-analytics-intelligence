@@ -14,6 +14,7 @@ from productpulse.analytics import (
     query_df,
     required_sample_size,
     revenue_channel_summary,
+    revenue_concentration_summary,
     sample_ratio_test,
     sample_size_progress,
     subscription_movement_summary,
@@ -229,6 +230,35 @@ try:
     )
     revenue_chart.update_yaxes(tickprefix="$")
     st.plotly_chart(revenue_chart, use_container_width=True)
+
+    st.subheader("Recurring revenue concentration by channel")
+    concentration = revenue_concentration_summary(
+        revenue_summary[["acquisition_channel", "mrr"]]
+    )
+    concentration_chart = px.bar(
+        concentration,
+        x="acquisition_channel",
+        y="mrr_share",
+        hover_data=["mrr", "cumulative_mrr_share"],
+        title="Each channel's share of current monthly recurring revenue",
+        labels={
+            "acquisition_channel": "Acquisition channel",
+            "mrr_share": "Share of MRR",
+            "mrr": "Monthly recurring revenue ($)",
+            "cumulative_mrr_share": "Cumulative MRR share",
+        },
+    )
+    concentration_chart.update_yaxes(tickformat=".0%", range=[0, 1])
+    st.plotly_chart(concentration_chart, use_container_width=True)
+    st.dataframe(
+        concentration[["acquisition_channel", "mrr", "mrr_share", "cumulative_mrr_share"]].style.format({
+            "mrr": "${:,.2f}",
+            "mrr_share": "{:.1%}",
+            "cumulative_mrr_share": "{:.1%}",
+        }),
+        hide_index=True,
+        use_container_width=True,
+    )
 
     st.subheader("Active subscription rate by customer plan")
     plan_counts = query_df("""
